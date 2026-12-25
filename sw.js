@@ -1,5 +1,5 @@
 // Previous production cache: pet-habit-v1-3-2-production-release-20261018
-const CACHE_NAME = "pet-habit-v1-3-2-production-release-20261225";
+const CACHE_NAME = "pet-habit-v1-3-2-production-release-20261225-wish";
 const HTML_NETWORK_TIMEOUT_MS = 1200;
 
 const CORE_ASSETS = [
@@ -137,7 +137,8 @@ const CORE_ASSETS = [
   "./assets/owner/girl/founder_g_02.png",
   "./assets/owner/girl/forest_explorer_g.png",
   "./assets/owner/boy/christmas_b.webp",
-  "./assets/owner/girl/christmas_g.webp"
+  "./assets/owner/girl/christmas_g.webp",
+  "./assets/pet-accessories/new_year_2027_hat.webp"
 ];
 
 self.addEventListener("install", event => {
