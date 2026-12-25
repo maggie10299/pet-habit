@@ -127,7 +127,7 @@ input,textarea{font-family:'Nunito',sans-serif;outline:none;border:none;backgrou
 <script>
 const PRODUCT="pet_habit";
 const VERSION="v1.3.2";
-window.MaggieAnalytics&&window.MaggieAnalytics.init({product:PRODUCT,version:VERSION,build:"production-20261016"});
+window.MaggieAnalytics&&window.MaggieAnalytics.init({product:PRODUCT,version:VERSION,build:"production-20261225"});
 </script>
 <script>
 // Production public client configuration. Authorization remains enforced by Supabase Auth and RLS.
@@ -135,7 +135,7 @@ window.SUPABASE_URL="https://qzhgbzicnhztortqtnuw.supabase.co";
 window.SUPABASE_PUBLISHABLE_KEY="sb_publishable_bLyjC-mv1CXtP4xbvUfg2Q_x7FEET3H";
 window.APP_ENV="production";
 window.APP_VERSION="v1.3.2";
-window.APP_BUILD_ID="production-20261016";
+window.APP_BUILD_ID="production-20261225";
 window.FEATURE_CLOUD_SAVE=true;
 window.FEATURE_GOOGLE_LOGIN=true;
 window.FEATURE_ADVENTURE=true;
@@ -612,7 +612,8 @@ const OUTFITS=[
     asset:"assets/pet-accessories/pending/pet_accessory_orange_checker_skirt.png",
     thumb:"assets/pet-accessories/pending/thumbs/pet_accessory_orange_checker_skirt.png",pending:true,hidden:true,locked:true},
 ];
-const isSellableCatalogItem=(item)=>!!item&&!item.giftOnly&&!item.hidden&&!item.pending&&!item.eventOnly;
+const isSellableCatalogItem=(item)=>!!item&&!item.giftOnly&&!item.hidden&&!item.pending&&!item.eventOnly&&
+  !(item.sellFrom&&getForestGiftNow().getTime()<new Date(item.sellFrom).getTime());
 const getSellableCatalog=(items)=>(items||[]).filter(isSellableCatalogItem);
 const getOwnedCollection=(items,ownedIds)=>(items||[]).filter(item=>(ownedIds||[]).indexOf(item.id)>=0);
 /* Original OUTFITS (pet hats/accessories) — disabled 2026/06/23, kept for reference:
@@ -643,6 +644,7 @@ const OUTFIT_CLOTHES_GIRL=[
   {id:"founder_g_01",label:"👕 活力運動套裝",price:380,gender:"girl",slot:"outfit"},
   {id:"founder_g_02",label:"🌙 星星晚安睡衣",price:380,gender:"girl",slot:"outfit"},
   {id:"forest_explorer_g",label:"🌲 森林探險套裝",price:420,gender:"girl",slot:"outfit"},
+  {id:"christmas_g",label:"🎄 聖誕派對套裝",price:420,gender:"girl",slot:"outfit",sellFrom:"2027-01-01T00:00:00+08:00"},
 ];
 const OUTFIT_CLOTHES_BOY=[
   {id:"casual_b",label:"🌿 休閒",price:100,gender:"boy",slot:"outfit"},
@@ -652,6 +654,7 @@ const OUTFIT_CLOTHES_BOY=[
   {id:"founder_b_01",label:"👕 運動套裝",price:380,gender:"boy",slot:"outfit"},
   {id:"founder_b_02",label:"🌙 星星晚安睡衣",price:380,gender:"boy",slot:"outfit"},
   {id:"forest_explorer_b",label:"🌲 森林探險套裝",price:420,gender:"boy",slot:"outfit"},
+  {id:"christmas_b",label:"🎄 聖誕派對套裝",price:420,gender:"boy",slot:"outfit",sellFrom:"2027-01-01T00:00:00+08:00"},
 ];
 /* Original KID_ITEMS (kid clothing, 20+ pieces across top/bottom/shoes/hat/acc) —
    disabled 2026/06/23 per requirement to drop the SVG paper-doll clothing system in
@@ -874,6 +877,11 @@ const isForestBalloonLaunchWindow=(date=getForestGiftNow())=>{
   const t=date.getTime();
   return t>=new Date(FOREST_BALLOON_LAUNCH_START).getTime()&&t<=new Date(FOREST_BALLOON_LAUNCH_END).getTime();
 };
+/* Christmas 2026: a gift for every child who opens the game until the end of
+   2026/12/31 (Taiwan time); from 2027/1/1 the outfit is sold in the shop. */
+const CHRISTMAS_GIFT_END="2027-01-01T00:00:00+08:00";
+const isChristmasGiftWindow=()=>getForestGiftNow().getTime()<new Date(CHRISTMAS_GIFT_END).getTime();
+const christmasOutfitFor=(gender)=>(gender==="boy"?OUTFIT_CLOTHES_BOY:OUTFIT_CLOTHES_GIRL).find(o=>o.id===(gender==="boy"?"christmas_b":"christmas_g"));
 const isForestBalloonAfterLaunch=(date=getForestGiftNow())=>date.getTime()>new Date(FOREST_BALLOON_LAUNCH_END).getTime();
 const isPetHabitSaveKey=(key)=>isPetHabitOfficialSaveKey(key);
 const getPetHabitSaveKeys=()=>Object.keys(localStorage).filter(isPetHabitSaveKey);
@@ -1625,6 +1633,8 @@ const IMG={
   owner_boy_founder_b_02:"assets/owner/boy/founder_b_02.png",
   owner_girl_forest_explorer_g:"assets/owner/girl/forest_explorer_g.png",
   owner_boy_forest_explorer_b:"assets/owner/boy/forest_explorer_b.png",
+  owner_girl_christmas_g:"assets/owner/girl/christmas_g.webp",
+  owner_boy_christmas_b:"assets/owner/boy/christmas_b.webp",
   owner_girl_normal:"assets/owner/girl/normal.webp",
   horse_normal:"assets/pets/horse/normal.webp",
   horse_happy:"assets/pets/horse/happy.webp",
@@ -4504,6 +4514,7 @@ function App({storageKey,playerId,playerName,themeId,switchNoticeName,onSwitchNo
   const [forestBalloonClaimed,setForestBalloonClaimed]=useState(()=>localStorage.getItem(playerStorageKey(FOREST_BALLOON_LOCAL_KEY))==="true");
   const [forestBalloonGiftStep,setForestBalloonGiftStep]=useState("letter");
   const [forestBalloonGiftContext,setForestBalloonGiftContext]=useState("launch");
+  const [christmasGiftStep,setChristmasGiftStep]=useState("letter");
   const [outingScene,setOutingScene]=useState(()=>localStorage.getItem(playerStorageKey("outingScene_hk"))||"park");
   const [adventureKeys,setAdventureKeys]=useState(()=>AdventureKeyManager.read(playerId));
   const [adventureStarting,setAdventureStarting]=useState(false);
@@ -5670,6 +5681,16 @@ function App({storageKey,playerId,playerName,themeId,switchNoticeName,onSwitchNo
     setModal("schoolSceneGift");
   },[profile,modal,founderGiftEligible]);
 
+  // Christmas gift: waits for the first-visit letter, and shows until the
+  // outfit is owned (ownership is saved and backed up with the child).
+  useEffect(()=>{
+    if(!profile||!profile.gender||modal!=null||focusEndsAt||neglect.welcomePending)return;
+    if(!isChristmasGiftWindow()||owned.indexOf(christmasOutfitFor(profile.gender).id)>=0)return;
+    if(localStorage.getItem(SCHOOL_SCENE_CEREMONY_KEY)!=="true")return;
+    setChristmasGiftStep("letter");
+    setModal("christmasGift");
+  },[profile,modal,owned,focusEndsAt,neglect.welcomePending]);
+
   // streak check
   useEffect(()=>{
     if(!profile)return;
@@ -6024,7 +6045,7 @@ function App({storageKey,playerId,playerName,themeId,switchNoticeName,onSwitchNo
     if(points<item.price){toast2("星星不夠喔！😢","#e05060");return;}
     if(FOODS.some(f=>f.id===item.id)){setBackpack(b=>({...b,[item.id]:(b[item.id]||0)+1}));}
     else{if(owned.indexOf(item.id)>=0){toast2("已經擁有了！");return;}setOwned(o=>[...o,item.id]);}
-    setPoints(p=>p-item.price);toast2("買到了！"+item.emoji+" "+item.label+" 💛");
+    setPoints(p=>p-item.price);toast2("買到了！"+(item.emoji?item.emoji+" ":"")+item.label+" 💛");
     Audio.buy();unlockAch("a7");
   };
   const equip=(item)=>{
@@ -6230,6 +6251,15 @@ function App({storageKey,playerId,playerName,themeId,switchNoticeName,onSwitchNo
     setForestBalloonGiftStep("done");
     toast2("探險氣球已加入寵物配件！🎈",C.yellow);
   };
+  const claimChristmasGift=()=>{
+    const outfit=christmasOutfitFor(profile&&profile.gender);
+    if(owned.indexOf(outfit.id)>=0)return;
+    setOwned(o=>Array.from(new Set([...(o||[]),outfit.id])));
+    Audio.achieve();
+    toast2("聖誕派對套裝已放進衣櫃！🎄",C.yellow);
+  };
+  // Closing early still keeps the gift, so nobody misses it by tapping ✕.
+  const closeChristmasGift=()=>{claimChristmasGift();setModal(null);};
   const closeForestBalloonGift=()=>{
     setModal(null);
     setForestBalloonGiftStep("letter");
@@ -6906,6 +6936,77 @@ Maggie 阿姨才有勇氣，
             <button className="btn" onClick={goSeeSchoolScene}
               style={{...bub(C.orange,999),width:"100%",padding:"13px 0",fontSize:15,fontWeight:900,color:"#fff",border:"none"}}>
               去看看
+            </button>
+          </>;
+        })()}
+      </Overlay>}
+
+      {modal==="christmasGift"&&<Overlay onClose={closeChristmasGift}>
+        {(()=>{
+          const outfit=christmasOutfitFor(profile&&profile.gender);
+          const art=IMG[(profile&&profile.gender==="boy"?"owner_boy_":"owner_girl_")+outfit.id];
+          const sparkles=<>
+            <span style={{position:"absolute",left:"12%",top:"22%",fontSize:24,animation:"sparkleFloat 1.8s ease-in-out infinite"}}>✨</span>
+            <span style={{position:"absolute",right:"15%",top:"30%",fontSize:20,animation:"sparkleFloat 2.2s .25s ease-in-out infinite"}}>✨</span>
+            <span style={{position:"absolute",left:"23%",bottom:"18%",fontSize:18,animation:"sparkleFloat 2s .4s ease-in-out infinite"}}>✨</span>
+            <span style={{position:"absolute",right:"24%",bottom:"16%",fontSize:22,animation:"sparkleFloat 2.4s .15s ease-in-out infinite"}}>✨</span>
+          </>;
+          if(christmasGiftStep==="letter")return <>
+            <div style={{fontSize:40,textAlign:"center",marginBottom:8}}>🎄</div>
+            {Sh("Maggie 阿姨送禮物來了！")}
+            <div style={{...bub("#FFF8E8",22),padding:"20px 16px",border:"2px solid rgba(200,70,60,.22)",marginBottom:16,textAlign:"center"}}>
+              <div style={{fontSize:13,fontWeight:800,color:C.brown,lineHeight:1.9}}>
+                聖誕快樂！<br/>謝謝你陪著{(profile&&profile.petName)||"小寵物"}一起長大。<br/>阿姨準備了一份禮物要送給你 ❤️
+              </div>
+            </div>
+            <button className="btn" onClick={()=>setChristmasGiftStep("box")}
+              style={{...bub(C.orange,999),width:"100%",padding:"13px 0",fontSize:15,fontWeight:900,color:"#fff",border:"none"}}>
+              看看禮物
+            </button>
+          </>;
+          if(christmasGiftStep==="box")return <>
+            <div style={{position:"relative",height:230,marginBottom:10,display:"flex",alignItems:"center",justifyContent:"center"}}>
+              {sparkles}
+              <div style={{position:"relative",width:150,height:135,animation:"giftBounce 1.6s ease-in-out infinite"}}>
+                <div style={{position:"absolute",left:13,right:13,top:22,height:34,borderRadius:"18px 18px 10px 10px",
+                  background:"linear-gradient(180deg,#D9534A,#B93A35)",border:"4px solid rgba(116,75,35,.22)",animation:"giftLid 1.6s ease-in-out infinite"}}/>
+                <div style={{position:"absolute",left:22,right:22,bottom:0,height:90,borderRadius:"16px 16px 22px 22px",
+                  background:"linear-gradient(180deg,#E2675C,#C0392B)",border:"4px solid rgba(116,75,35,.25)",boxShadow:"0 12px 0 rgba(116,75,35,.12)"}}/>
+                <div style={{position:"absolute",left:"50%",top:18,bottom:2,width:22,transform:"translateX(-50%)",borderRadius:999,
+                  background:"linear-gradient(180deg,#8CC084,#4F8A4C)",boxShadow:"inset 0 2px 0 rgba(255,255,255,.45)"}}/>
+                <div style={{position:"absolute",left:12,right:12,top:57,height:20,borderRadius:999,
+                  background:"linear-gradient(90deg,#8CC084,#4F8A4C,#8CC084)"}}/>
+                <div style={{position:"absolute",left:"50%",top:0,transform:"translateX(-50%)",fontSize:42}}>🎀</div>
+              </div>
+            </div>
+            {Sh("準備好了嗎？")}
+            <div style={{fontSize:13,fontWeight:800,color:C.soft,lineHeight:1.8,textAlign:"center",marginBottom:16}}>
+              裡面會是什麼呢？
+            </div>
+            <button className="btn" onClick={()=>{claimChristmasGift();setChristmasGiftStep("reveal");}}
+              style={{...bub(C.orange,999),width:"100%",padding:"13px 0",fontSize:15,fontWeight:900,color:"#fff",border:"none"}}>
+              打開禮物
+            </button>
+          </>;
+          return <>
+            <div style={{position:"relative",marginBottom:14}}>
+              {sparkles}
+              <div style={{...bub("linear-gradient(180deg,#FFF9E8,#E6F2DF)",24),padding:"14px",border:"none",textAlign:"center",boxShadow:"0 10px 24px rgba(116,75,35,.10)"}}>
+                <img src={assetSrc(art)} onError={handleImgError} alt={outfit.label} draggable={false}
+                  style={{height:230,maxWidth:"86%",objectFit:"contain"}}/>
+                <div style={{fontSize:16,fontWeight:900,color:C.brown,marginTop:8}}>{outfit.label}</div>
+              </div>
+            </div>
+            <div style={{fontSize:13,fontWeight:800,color:C.soft,lineHeight:1.8,textAlign:"center",marginBottom:14}}>
+              已經放進你的衣櫃囉！
+            </div>
+            <button className="btn" onClick={()=>{if(equipped.outfit!==outfit.id)equip(outfit);setModal(null);}}
+              style={{...bub(C.orange,999),width:"100%",padding:"13px 0",fontSize:15,fontWeight:900,color:"#fff",border:"none",marginBottom:8}}>
+              ✨ 現在穿上
+            </button>
+            <button className="btn" onClick={()=>setModal(null)}
+              style={{...bub(C.light,999),width:"100%",padding:"11px 0",fontSize:13,fontWeight:900,color:C.soft,border:"none"}}>
+              之後再穿
             </button>
           </>;
         })()}
