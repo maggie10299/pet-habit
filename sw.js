@@ -1,5 +1,5 @@
 // Previous production cache: pet-habit-v1-3-2-production-release-20261018
-const CACHE_NAME = "pet-habit-v1-3-2-production-release-20261225";
+const CACHE_NAME = "pet-habit-v1-3-2-production-release-20261225-wish";
 const HTML_NETWORK_TIMEOUT_MS = 1200;
 
 const CORE_ASSETS = [
