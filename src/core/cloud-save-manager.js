@@ -48,6 +48,10 @@
     const t=Date.parse(candidate&&candidate.summary&&candidate.summary.lastPlayedAt||"");
     return Number.isFinite(t)?t:0;
   }
+  function playerIdsOf(family){
+    return (family&&Array.isArray(family.players)?family.players:[]).map(p=>p&&p.id).filter(Boolean).map(String);
+  }
+  function sharesPlayer(a,b){return a.some(id=>b.includes(id));}
   class CloudSaveManager{
     constructor({cloudRepository,authManager,exporter,platformAdapter,analyticsAdapter,debounceMs=9000}={}){
       this.cloud=cloudRepository||new ns.SupabaseCloudRepository({writeEnabled:true});
@@ -122,12 +126,40 @@
       if(!res.ok)return res;
       return ns.ok(res.data);
     }
+    // A binding says which family this device backs up. It is matched by child
+    // ids, never by save contents, because the contents change with every task.
+    bindCandidate(candidate,familyId){
+      return this.writeBinding({...(this.readBinding()||{}),
+        family_id:familyId,
+        player_ids:playerIdsOf(candidate.family),
+        active_local_save_fingerprint:candidate.fingerprint||"",
+        schema_version:String(global.APP_SCHEMA_VERSION||2),
+        candidate_id:candidate.candidateId||""});
+    }
+    getBoundPlayerIds(binding){
+      if(Array.isArray(binding.player_ids)&&binding.player_ids.length)return binding.player_ids;
+      // Bindings written before player_ids existed: recover them from the local
+      // snapshot of a backup the parent already confirmed for this cloud family.
+      const confirmed=readJson(this.storage,SNAPSHOT_INDEX_KEY,[]).find(s=>{
+        const meta=s&&s.save_data&&s.save_data.metadata;
+        return meta&&(meta.active_local_save_fingerprint===binding.active_local_save_fingerprint||
+          s.source==="manual_confirmed_first_backup"&&binding.family_id&&meta.family_id===binding.family_id);
+      });
+      return confirmed?playerIdsOf(confirmed.save_data.family):[];
+    }
+    findBoundCandidate(binding,candidates){
+      const ids=this.getBoundPlayerIds(binding);
+      return candidates.find(c=>sharesPlayer(ids,playerIdsOf(c.family)))||
+        candidates.find(c=>c.fingerprint===binding.active_local_save_fingerprint);
+    }
     async resolveFamilyBinding(candidate){
       const existing=this.readBinding();
       if(existing&&existing.family_id){
+        const rebound=this.bindCandidate(candidate,existing.family_id);
+        if(!rebound.ok)return rebound;
         this.setExporterContext(candidate&&candidate.candidateId,existing.family_id);
         try{console.log("[CloudSave] family_binding_resolved",{stage:"binding",has_family:true});}catch(e){}
-        return ns.ok(existing);
+        return rebound;
       }
       if(!this.cloud.getOrCreateFamily)return ns.err("family_binding_missing","雲端家庭綁定尚未準備好",false);
       const familyName=candidate&&candidate.family&&candidate.family.name||"我的家庭";
@@ -135,12 +167,11 @@
       if(!fam.ok)return withStage("family_binding",fam);
       const familyId=(fam.data&&fam.data.id)||fam.data&&fam.data.family_id||"";
       if(!familyId)return ns.err("family_binding_missing","無法建立雲端家庭",false);
-      const binding={family_id:familyId,active_local_save_fingerprint:candidate&&candidate.fingerprint||"",schema_version:String(global.APP_SCHEMA_VERSION||2),last_synced_checksum:"",last_synced_at:"",candidate_id:candidate&&candidate.candidateId||""};
-      const saved=this.writeBinding(binding);
+      const saved=this.bindCandidate(candidate,familyId);
       if(!saved.ok)return saved;
-      this.setExporterContext(binding.candidate_id,binding.family_id);
+      this.setExporterContext(candidate.candidateId,familyId);
       try{console.log("[CloudSave] family_binding_resolved",{stage:"binding",has_family:true});}catch(e){}
-      return ns.ok(binding);
+      return saved;
     }
     async prepareFirstBackup(){
       const signed=await this.ensureSignedIn();if(!signed.ok)return this.failStage("ensure_signed_in",signed);
@@ -187,7 +218,7 @@
       if(!binding||!binding.active_local_save_fingerprint)return ns.err("first_backup_confirmation_required","請先確認要保存的遊戲進度",false);
       const candidates=this.scanLocalCandidates();
       if(!candidates.ok)return candidates;
-      const match=(candidates.data||[]).find(c=>c.fingerprint===binding.active_local_save_fingerprint);
+      const match=this.findBoundCandidate(binding,candidates.data||[]);
       if(!match){
         this.setStatus(STATUS.WAITING_CHOICE,{confirmationRequired:true,confirmationMode:"binding_changed",dirty:false});
         try{console.log("[CloudSave] active_binding_changed",{stage:"binding",candidate_count:(candidates.data||[]).length});}catch(e){}
@@ -252,19 +283,27 @@
         if(cloudMeta&&localMeaningful){
           const binding=this.readBinding();
           if(!binding||!binding.active_local_save_fingerprint){
-            this.setStatus(STATUS.CLOUD_AVAILABLE,{initialCheckDone:true,metadata:cloudMeta,dirty:false,baselineChecksum:cloudMeta.checksum||"",confirmationRequired:true,confirmationMode:"cloud_exists"});
+            this.setStatus(STATUS.CLOUD_AVAILABLE,{initialCheckDone:true,metadata:cloudMeta,dirty:false,baselineChecksum:cloudMeta.checksum||"",confirmationRequired:false,confirmationMode:"cloud_exists"});
             return ns.err("cloud_save_conflict","偵測到不同的遊戲進度",false,{metadata:cloudMeta});
           }
           const active=this.verifyActiveBinding();
           if(!active.ok)return active;
           const local=this.exportLocal();if(!local.ok)return local;
-          const same=(cloudMeta.checksum&&cloudMeta.checksum===local.data.checksum);
-          if(same){
-            this.setStatus(STATUS.SYNCED,{initialCheckDone:true,metadata:cloudMeta,dirty:false,baselineChecksum:cloudMeta.checksum,lastSyncedAt:cloudMeta.updated_at||ns.nowIso()});
-            this.track("cloud_sync_initial_check_completed",{result:"same"});
-            return ns.ok({mode:"same",metadata:cloudMeta});
+          // The cloud copy is still the one this device last synced, so nobody
+          // else changed it: at most this device has newer progress to upload.
+          if(cloudMeta.checksum&&cloudMeta.checksum===this.state.baselineChecksum){
+            const patch={initialCheckDone:true,metadata:cloudMeta,conflict:false,confirmationRequired:false,lastSyncedAt:cloudMeta.updated_at||ns.nowIso()};
+            if(this.exporter.calculateContentChecksum(local.data)===this.state.syncedContentChecksum){
+              this.setStatus(STATUS.SYNCED,{...patch,dirty:false});
+              this.track("cloud_sync_initial_check_completed",{result:"same"});
+              return ns.ok({mode:"same",metadata:cloudMeta});
+            }
+            this.setStatus(STATUS.DIRTY,{...patch,dirty:true});
+            this.scheduleAutoSave();
+            this.track("cloud_sync_initial_check_completed",{result:"local_newer"});
+            return ns.ok({mode:"local_newer",metadata:cloudMeta});
           }
-          this.setStatus(STATUS.CONFLICT,{initialCheckDone:true,conflict:true,dirty:true,metadata:cloudMeta,localSummary:this.exporter.summarize(local.data)});
+          this.setStatus(STATUS.CONFLICT,{initialCheckDone:true,conflict:true,dirty:true,confirmationRequired:false,metadata:cloudMeta,localSummary:this.exporter.summarize(local.data)});
           cloudDebug("conflict_detected",{operation:"initial_check",result:"local_and_cloud_differ"});
           this.track("cloud_save_conflict_detected",{source:"initial_check",conflict_type:"local_and_cloud_differ"});
           return ns.err("cloud_save_conflict","偵測到兩份不同的遊戲進度",false,{metadata:cloudMeta});
@@ -295,6 +334,13 @@
       if(!this.platform.isOnline()){this.setStatus(STATUS.WAITING_NETWORK);this.track("cloud_save_waiting_for_network",{source:"auto"});return ns.err("offline","等待連線",true);}
       if(this.state.conflict)return ns.err("conflict","等待家長選擇",false);
       if(!this.state.initialCheckDone)return ns.err("initial_check_required","正在確認雲端資料",true);
+      if(this.verifyActiveBinding().ok&&this.state.baselineChecksum){
+        const local=this.exportLocal();
+        if(local.ok&&this.exporter.calculateContentChecksum(local.data)===this.state.syncedContentChecksum){
+          this.setStatus(STATUS.SYNCED,{dirty:false});
+          return ns.ok({status:"unchanged"});
+        }
+      }
       this.track("cloud_auto_save_started");
       const res=await this.backupNow("auto_backup");
       if(res.ok)this.track("cloud_auto_save_succeeded",{result:"success"});
@@ -359,6 +405,7 @@
         let online=false;
         try{online=this.platform.isOnline();}catch(e){return this.failStage("online_check",ns.err("online_check_failed",String(e&&e.message||e),true));}
         if(!online){this.setStatus(STATUS.WAITING_NETWORK,{dirty:true});return this.failStage("online_check",ns.err("offline","等待連線",true));}
+        const dirtyAtExport=this.state.lastDirtyAt||"";
         let rawExport;
         try{rawExport=this.exporter.exportPlayerSave();}catch(e){rawExport=ns.err("export_local_failed",String(e&&e.message||e),false);}
         if(!rawExport.ok)return this.failStage("export_local",rawExport);
@@ -373,8 +420,14 @@
         if(!remote.ok)return this.failStage("metadata",remote);
         cloudDebug("metadata_ok",{operation:"backup",status:remote.data?"found":"empty"});
         const cloudMeta=remote.data||null;
-        if(cloudMeta&&this.state.baselineChecksum&&cloudMeta.checksum!==this.state.baselineChecksum&&cloudMeta.checksum!==rawExport.data.checksum){
-          this.setStatus(STATUS.CONFLICT,{conflict:true,metadata:cloudMeta,localSummary:this.exporter.summarize(rawExport.data)});
+        if(!cloudMeta&&this.state.baselineChecksum&&!opts.confirmed){
+          // This device has synced before but this account has no backup, e.g.
+          // another Google account signed in. Never upload there unasked.
+          this.setStatus(STATUS.NEEDS_INITIAL_BACKUP,{metadata:null,confirmationRequired:true,confirmationMode:"confirm_first_backup"});
+          return this.failStage("metadata",ns.err("first_backup_confirmation_required","請先確認要保存的遊戲進度",false));
+        }
+        if(cloudMeta&&!opts.force&&cloudMeta.checksum!==this.state.baselineChecksum){
+          this.setStatus(STATUS.CONFLICT,{conflict:true,confirmationRequired:false,metadata:cloudMeta,localSummary:this.exporter.summarize(rawExport.data)});
           cloudDebug("conflict_detected",{operation:"backup",result:"remote_changed"});
           this.track("cloud_save_conflict_detected",{source,conflict_type:"remote_changed"});
           return this.failStage("metadata",ns.err("cloud_save_conflict","雲端有較新的遊戲進度",false,{result:"remote_changed"}));
@@ -399,7 +452,9 @@
         cloudDebug("upsert_succeeded",{operation:"backup",rpc_name:"upsert_player_save_v1"});
         const meta=uploaded.data&&uploaded.data.metadata||uploaded.data||{};
         this.retryCount=0;
-        this.setStatus(STATUS.SYNCED,{dirty:false,conflict:false,initialCheckDone:true,metadata:meta,baselineChecksum:local.data.checksum,lastSyncedAt:meta.updated_at||ns.nowIso(),retryCount:0,lastError:null});
+        const changedDuringUpload=(this.state.lastDirtyAt||"")!==dirtyAtExport;
+        this.setStatus(changedDuringUpload?STATUS.DIRTY:STATUS.SYNCED,{dirty:changedDuringUpload,conflict:false,confirmationRequired:false,confirmationMode:"",initialCheckDone:true,metadata:meta,baselineChecksum:local.data.checksum,syncedContentChecksum:this.exporter.calculateContentChecksum(local.data),lastSyncedAt:meta.updated_at||ns.nowIso(),retryCount:0,lastError:null});
+        if(changedDuringUpload)this.scheduleAutoSave();
         return ns.ok({metadata:meta});
       };
       if(this.singleFlight==="initialCheck")return execute();
@@ -430,7 +485,11 @@
         }
         const imported=this.exporter.importPlayerSave(save);
         if(!imported.ok){this.setStatus(STATUS.FAILED,{lastError:imported.error});cloudDebug("restore_failed",{operation:"restore",code:imported.error&&imported.error.code,message:imported.error&&imported.error.message});this.track("cloud_restore_failed",{error_code:imported.error&&imported.error.code});return imported;}
-        this.setStatus(STATUS.SYNCED,{dirty:false,conflict:false,initialCheckDone:true,metadata:meta.data,baselineChecksum:remote.data&&remote.data.checksum||checksum,lastSyncedAt:meta.data.updated_at||ns.nowIso(),lastError:null});
+        const restoredIds=playerIdsOf(save.family);
+        const restoredList=this.scanLocalCandidates();
+        const restored=restoredList.ok&&restoredList.data.find(c=>sharesPlayer(restoredIds,playerIdsOf(c.family)));
+        if(restored)this.bindCandidate(restored,save.family.family_id||save.metadata&&save.metadata.family_id||"");
+        this.setStatus(STATUS.SYNCED,{dirty:false,conflict:false,confirmationRequired:false,confirmationMode:"",initialCheckDone:true,metadata:meta.data,syncedContentChecksum:this.exporter.calculateContentChecksum(save),baselineChecksum:remote.data&&remote.data.checksum||checksum,lastSyncedAt:meta.data.updated_at||ns.nowIso(),lastError:null});
         cloudDebug("restore_succeeded",{operation:"restore"});
         this.track("cloud_restore_succeeded");
         return ns.ok(imported.data);
@@ -438,8 +497,19 @@
     }
     async resolveConflict(choice){
       if(choice==="local"){
+        const scanned=this.scanLocalCandidates();if(!scanned.ok)return scanned;
+        const list=scanned.data||[];
+        const bound=this.findBoundCandidate(this.readBinding()||{},list);
+        const candidate=bound||(list.length===1?list[0]:null);
+        if(!candidate){
+          if(!list.length)return ns.err("no_local_data","沒有可備份的遊戲進度",false);
+          this.setStatus(STATUS.NEEDS_INITIAL_BACKUP,{conflict:false,confirmationRequired:true,confirmationMode:"choose_candidate"});
+          return ns.err("multiple_local_candidates","找到多份遊戲進度，請由家長選擇",false,{candidate_count:list.length});
+        }
+        const binding=await this.resolveFamilyBinding(candidate);if(!binding.ok)return binding;
         const confirmSnap=this.createLocalSnapshot("before_force_overwrite");if(!confirmSnap.ok)return confirmSnap;
-        const res=await this.backupNow("before_conflict_resolution");
+        // The parent chose this device, so skip the "cloud changed" check.
+        const res=await this.backupNow("before_conflict_resolution",{confirmed:true,force:true,candidate});
         if(res.ok){this.track("cloud_save_conflict_resolved",{result:"local"});}
         return res;
       }
