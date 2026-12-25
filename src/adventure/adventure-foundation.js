@@ -14,7 +14,7 @@
   const toAppDate=(date=new Date())=>new Date(new Date(date).getTime()+APP_TIMEZONE_OFFSET_MINUTES*60000);
   const makeYmd=(date=new Date())=>{
     const d=toAppDate(date);
-    return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+    return d.getUTCFullYear()+"-"+String(d.getUTCMonth()+1).padStart(2,"0")+"-"+String(d.getUTCDate()).padStart(2,"0");
   };
   const addDaysISO=(date,days)=>{
     const d=new Date(date);

@@ -458,6 +458,38 @@ const DEFAULT_TASKS=[
   {id:3,icon:"🌙",label:"21:30前上床",pts:40},
 ];
 
+const TASK_RECORD_DAYS=8;
+// 孩子前幾天已經打勾、但家長還沒確認的約定。家長按過「取消」的不會再列出來。
+const getLateApprovals=(checked,tasks,weekendTasks,today)=>Object.keys(checked||{}).map(kidKey=>{
+  const m=/^(w?)kid-(.+)-([^-]+)$/.exec(kidKey);
+  if(!m||!checked[kidKey]||m[2]===today)return null;
+  const okKey=(m[1]?"wkok-":"ok-")+m[2]+"-"+m[3];
+  if(okKey in checked)return null;
+  const task=(m[1]?weekendTasks:tasks).find(t=>String(t.id)===m[3]);
+  const time=new Date(m[2]).getTime();
+  return task&&time<Date.now()?{kidKey,okKey,task,time,date:m[2],weekend:!!m[1]}:null;
+}).filter(Boolean).sort((a,b)=>b.time-a.time);
+// 從最近一個全部確認的日子往回數。補確認時，中間缺的那天會接回去。
+const getApprovedStreak=(checked,tasks,savedStreak,savedDay)=>{
+  if(!tasks.length)return null;
+  const dayAt=(back)=>{const d=new Date();d.setDate(d.getDate()-back);return d.toLocaleDateString("zh-TW");};
+  const complete=(day)=>tasks.every(h=>!!checked["ok-"+day+"-"+h.id]);
+  let first=0;
+  while(first<TASK_RECORD_DAYS&&!complete(dayAt(first)))first++;
+  if(first>=TASK_RECORD_DAYS)return null;
+  const day=dayAt(first);
+  const saved=Number(savedStreak)||0;
+  if(savedDay&&new Date(savedDay)>new Date(day))return null;
+  let length=0,streak=0;
+  while(complete(dayAt(first+length))){
+    if(dayAt(first+length)===savedDay)streak=saved+length;
+    length++;
+  }
+  if(dayAt(first+length)===savedDay)streak=saved+length;
+  streak=Math.max(streak,length);
+  return {day,streak,startDay:dayAt(first+streak-1)};
+};
+
 const WEEKEND_TASKS=[
   {id:"w1",icon:"🏃",label:"運動 30 分鐘",pts:20},
   {id:"w2",icon:"🧹",label:"幫忙打掃家裡",pts:30},
@@ -499,8 +531,16 @@ const PET_GROWTH_CONFIG={
     park_play:1,
     forest_complete:3,
     special_mission:3,
-  }
+  },
+  // 互動（丟球、摸摸、採花、餵食）合計每天最多帶來的成長；心情照常增加，約定不受限制。
+  interactionSources:["feed_pet","park_play"],
+  interactionDailyMax:2,
 };
+function takeInteractionGrowth(record,day,amount){
+  const used=record&&record.day===day?Math.max(0,Number(record.points)||0):0;
+  const add=Math.max(0,Math.min(amount,PET_GROWTH_CONFIG.interactionDailyMax-used));
+  return {add,record:{day,points:used+add}};
+}
 function getPetGrowthStage(stage){
   return PET_GROWTH_CONFIG.stages.find(g=>g.stage===(stage||"juvenile"))||PET_GROWTH_CONFIG.stages[0];
 }
@@ -697,11 +737,24 @@ const ROOM_SLOTS=[
   {id:"mr",label:"右地板",pos:"mid-right"},
   {id:"bl",label:"左角落",pos:"bot-left"},
   {id:"br",label:"右角落",pos:"bot-right"},
+  {id:"rug",label:"地毯",pos:"floor"},
 ];
+const RUG_ITEM_ID="cream_paw_round_rug";
+// 舊存檔的地毯和床共用左角落（bl）。把已擺好的地毯移到自己的位置，畫面上的座標不變。
+function migrateRugSlot(equipped,positions){
+  const eq=equipped||{},pos=positions||{};
+  if(eq.bl!==RUG_ITEM_ID)return {equipped:eq,positions:pos};
+  const {bl,...restEquipped}=eq;
+  const {bl:slotPos,...restPos}=pos;
+  return {
+    equipped:{...restEquipped,rug:RUG_ITEM_ID},
+    positions:pos[RUG_ITEM_ID]?pos:{...restPos,[RUG_ITEM_ID]:slotPos||{bottom:"8%",left:"20%"}}
+  };
+}
 
 const ROOMITEMS=[
   // 奶油寵物房間 PNG/WebP 裝飾（2026-06-24）
-  {id:"cream_paw_round_rug",roomVisual:{"kind":"floor","wide":[175,82],"compact":[125,58],"bounds":[0.05078125,0.078125,0.8984375,0.84375],"defaultPosition":{"left":"38%","bottom":"8%"}},type:"dc",slot:"bl",emoji:"🐾",label:"奶油爪印地毯",price:220,
+  {id:"cream_paw_round_rug",roomVisual:{"kind":"floor","wide":[175,82],"compact":[125,58],"bounds":[0.05078125,0.078125,0.8984375,0.84375],"defaultPosition":{"left":"38%","bottom":"8%"}},type:"dc",slot:"rug",emoji:"🐾",label:"奶油爪印地毯",price:220,
     asset:"assets/furniture/cream_pet_room/cream_paw_round_rug.webp",
     thumb:"assets/furniture/cream_pet_room/thumbs/cream_paw_round_rug.webp",scale:1.9,roomSize:120,petBehaviorAnchor:{x:46,y:72,action:"lie_down"}},
   {id:"cream_star_cushion",roomVisual:{"kind":"small","wide":[82,75],"compact":[58,53],"bounds":[0.05078125,0.08984375,0.8984375,0.8190104166666666],"defaultPosition":{"right":"5%","bottom":"12%"}},type:"dc",slot:"br",emoji:"⭐",label:"星星軟墊",price:180,
@@ -781,10 +834,11 @@ const JIT_TUTORIALS={
   wish:{icon:"🌟",title:"願望",steps:["願望不是馬上完成。","而是陪孩子一起努力，慢慢實現。"]},
   events:{icon:"🎉",title:"活動挑戰",steps:["除了每天的小約定，偶爾也來挑戰新的目標。","一起累積更多成長回憶。"]}
   ,forest_memory:{icon:"🃏",title:"森林翻翻樂",steps:["翻開兩張一樣的動物，就配對成功囉！","先點一張牌，再找找牠的好朋友。"]}
-  ,forest_sudoku:{icon:"🔮",title:"森林圖案盤",steps:["每一排、每一列，圖案都不能重複喔！","先點空格，再選下面的小圖案。"]}
+  ,forest_sudoku:{icon:"🔮",title:"森林圖案盤",steps:["每一排、每一列、每個四格小方塊裡，圖案都不能重複喔！","先點空格，再選下面的小圖案。"]}
 };
 const TUTORIAL_VERSION=1;
 
+const SLEEPING_PET_HINT="摸摸我，叫我起床 💤";
 const PET_SAYS=["你來了！好開心！😊","今天也要一起加油！💪","我好喜歡你！❤️",
   "你是最棒的主人！🌟","我想你了！🥺","任務完成了嗎？✅",
   "摸摸我我就開心了！😄","我們是最強搭檔！🏆"];
@@ -2979,7 +3033,7 @@ function EventApproveControl({eventId,mission,setOfficialEventProgress}){
     </button>
   </div>;
 }
-function ParentPanel({profile,checked,setChecked,points,setPoints,setStarLedger,wishes,setWishes,wishHouseStars,approvePersonalWishTarget,approveWishChange,acknowledgePersonalWish,fulfillPersonalWish,familyPromises,setFamilyPromises,createFamilyPromise,familyPromiseRequests,updateFamilyPromiseRequest,bonusTasks,setBonusTasks,tasks,setTasks,owned,setOwned,backpack,setBackpack,officialEventProgress,setOfficialEventProgress,officialEventsEnabled,setOfficialEventsEnabled,musicOn,setMusicOn,storageKey,playerId,approvalMode,setApprovalMode,isTablet,toast2,onClose,initialTab,googleBinding,authUiState,googleLoadState,googleError,startSupabaseGoogleLogin,googleLogout,cloudSaveState,runCloudInitialCheck,runManualCloudBackup,runCloudRestore,resolveCloudConflict,prepareCloudBackup,selectCloudBackupCandidate,confirmCloudBackupCandidate}){
+function ParentPanel({profile,checked,setChecked,points,setPoints,setStarLedger,wishes,setWishes,wishHouseStars,approvePersonalWishTarget,approveWishChange,acknowledgePersonalWish,fulfillPersonalWish,familyPromises,setFamilyPromises,createFamilyPromise,familyPromiseRequests,updateFamilyPromiseRequest,bonusTasks,setBonusTasks,tasks,setTasks,owned,setOwned,backpack,setBackpack,officialEventProgress,setOfficialEventProgress,officialEventsEnabled,setOfficialEventsEnabled,musicOn,setMusicOn,storageKey,playerId,approvalMode,setApprovalMode,onTaskRewarded,isTablet,toast2,onClose,initialTab,googleBinding,authUiState,googleLoadState,googleError,startSupabaseGoogleLogin,googleLogout,cloudSaveState,runCloudInitialCheck,runManualCloudBackup,runCloudRestore,resolveCloudConflict,prepareCloudBackup,selectCloudBackupCandidate,confirmCloudBackupCandidate}){
   const [authed,setAuthed]=useState(false);
   const [ptab,setPtab]=useState(initialTab||"tasks");
   const [nTask,setNTask]=useState(""),nPts=useRef(20);
@@ -3269,6 +3323,7 @@ function ParentPanel({profile,checked,setChecked,points,setPoints,setStarLedger,
       setPoints(p=>p+pts);
       if(setStarLedger)setStarLedger(rows=>appendStarTransaction(rows,{transactionId:"credit_"+rewardId,amount:pts,direction:"credit",reason:"task_reward",referenceId:rewardId}));
       if(eventName)trackSafe(eventName,params||{});
+      if(onTaskRewarded)onTaskRewarded();
       return true;
     }
     if(toast2)toast2("這個獎勵已經發過囉，不會重複發星星 🌟",C.yellow);
@@ -3312,6 +3367,7 @@ function ParentPanel({profile,checked,setChecked,points,setPoints,setStarLedger,
     <NumPad title="家長登入" subtitle="輸入你設定的數字密碼"
       correctPin={profile.pin} onSuccess={()=>setAuthed(true)} onClose={onClose}/>);
 
+  const lateApprovals=getLateApprovals(checked,tasks,[...WEEKEND_TASKS,...bonusTasks.filter(t=>t.isWeekend&&!t.ok)],today);
   const TABS=[
     {k:"tasks",label:"☑ 今日確認"},
     {k:"habits",label:"✏ 寶貝習慣"},
@@ -3373,6 +3429,30 @@ function ParentPanel({profile,checked,setChecked,points,setPoints,setStarLedger,
                 :<button className="btn" onClick={()=>approveHabitOnce(kidKey,okKey,h.pts,{pet:profile.petType,task:h.id,taskLabel:h.label,mode:"parent_assist"})}
                   style={{...bub(C.green),borderRadius:999,padding:"6px 12px",fontSize:11,fontWeight:900,color:C.brown,border:"none"}}>代為確認</button>}
             </div>);})}
+        {lateApprovals.length>0&&<div data-late-approvals>
+          <div style={{display:"flex",alignItems:"center",gap:8,margin:"16px 0 9px",padding:"9px 12px",
+            ...bub(C.cream,16),border:"none"}}>
+            <span style={{fontSize:22}}>🕰️</span>
+            <div><div style={{fontSize:12,fontWeight:900,color:C.brown}}>前幾天還沒確認的約定</div>
+              <div style={{fontSize:9,fontWeight:800,color:C.soft}}>孩子已經打勾了，現在確認，星星一樣會存入</div></div>
+          </div>
+          {lateApprovals.map(({kidKey,okKey,task,date,weekend})=>(
+            <div key={kidKey} style={{display:"flex",alignItems:"center",gap:10,
+              ...bub(C.green,18),padding:"12px 14px",marginBottom:8,border:"none"}}>
+              <span style={{fontSize:22}}>{task.icon||"⭐"}</span>
+              <div style={{flex:1,minWidth:0}}>
+                <div style={{fontWeight:800,fontSize:13,color:C.brown}}>{task.label}</div>
+                <div style={{fontSize:10,fontWeight:800,marginTop:2,color:"#1a6a1a"}}>
+                  {new Date(date).toLocaleDateString("zh-TW",{month:"long",day:"numeric",weekday:"short"})}完成
+                </div>
+              </div>
+              <span style={{...bub(C.peach),borderRadius:999,padding:"2px 9px",fontSize:11,fontWeight:900,color:C.brown}}>+{task.pts}⭐</span>
+              <button className="btn" onClick={()=>{
+                approveHabitOnce(kidKey,okKey,task.pts,{pet:profile.petType,task:task.id,taskLabel:task.label,mode:weekend?"parent_late_weekend":"parent_late"});
+                if(task.isWeekend)setBonusTasks(ts=>ts.map(t=>t.id===task.id?{...t,ok:true}:t));
+              }} style={{...bub(C.orange),borderRadius:999,padding:"6px 14px",fontSize:12,fontWeight:900,color:"#fff",border:"none"}}>確認</button>
+            </div>))}
+        </div>}
         {isWeekend&&<>
           <div style={{display:"flex",alignItems:"center",gap:8,margin:"16px 0 9px",padding:"9px 12px",
             ...bub("linear-gradient(135deg,#FFF3C0,#FFE566)",16),border:"none"}}>
@@ -4496,6 +4576,7 @@ function App({storageKey,playerId,playerName,themeId,switchNoticeName,onSwitchNo
   const [streak,setStreak]=useState(0);
   const [petMood,setPetMood]=useState(80);
   const [growthPoints,setGrowthPoints]=useState(0);
+  const interactionGrowthRef=useRef(null);
   const [growthStage,setGrowthStage]=useState("juvenile");
   const [poops,setPoops]=useState([]);
   const [neglect,setNeglect]=useState({level:0,sleeping:false,roomMess:false,dirty:false,cost:0,needsBath:false,welcomePending:false});
@@ -5049,7 +5130,12 @@ function App({storageKey,playerId,playerName,themeId,switchNoticeName,onSwitchNo
     }
   };
   const grantGrowthPoints=(source,amount)=>{
-    const add=Number(amount)||0;
+    let add=Number(amount)||0;
+    if(PET_GROWTH_CONFIG.interactionSources.includes(source)){
+      const taken=takeInteractionGrowth(interactionGrowthRef.current,new Date().toLocaleDateString("zh-TW"),add);
+      interactionGrowthRef.current=taken.record;
+      add=taken.add;
+    }
     if(add<=0)return;
     setGrowthPoints(prev=>{
       const result=advancePetGrowth(growthStage,prev,add);
@@ -5249,7 +5335,7 @@ function App({storageKey,playerId,playerName,themeId,switchNoticeName,onSwitchNo
       trackSafe("adventure_key_consumed",{game_id:MYSTERY_FOREST_GAME.id,game_type:selectedGame.type,key_count:result.keys.length});
       trackSafe("adventure_started",{game_id:MYSTERY_FOREST_GAME.id,game_type:selectedGame.type,key_count:result.keys.length});
       trackSafe("forest_game_started",{game_type:selectedGame.type,difficulty_tier:tier});
-      if(selectedGame.type==="sudoku")showCoachHint("forest_sudoku_intro","每一排、每一列，圖案都不能重複喔！");
+      if(selectedGame.type==="sudoku")showCoachHint("forest_sudoku_intro","每一排、每一列、每個四格小方塊裡，圖案都不能重複喔！");
       toast2("今天森林遇到「"+selectedGame.label+"」！🌲",C.yellow);
     }else{
       trackSafe("adventure_blocked",{game_id:selectedGame&&selectedGame.id||MYSTERY_FOREST_GAME.id,reason:result.code||"consume_failed"});
@@ -5452,7 +5538,12 @@ function App({storageKey,playerId,playerName,themeId,switchNoticeName,onSwitchNo
       if(s.profile)setProfile(s.profile);if(s.points!=null)setPoints(s.points);
       if(s.tasks)setTasks(s.tasks);else setTasks(DEFAULT_TASKS);
       if(s.checked)setChecked(s.checked);if(s.owned)setOwned(s.owned);
-      if(s.equipped)setEquipped(s.equipped);if(s.backpack)setBackpack(s.backpack);
+      if(s.equipped){
+        const room=migrateRugSlot(s.equipped,roomDecorPos);
+        setEquipped(room.equipped);
+        if(room.positions!==roomDecorPos)setRoomDecorPos(room.positions);
+      }
+      if(s.backpack)setBackpack(s.backpack);
       if(s.hunger!=null)setHunger(s.hunger);if(s.diary)setDiary(s.diary);
       if(s.wishes)setWishes(normalizeWishesV13(s.wishes));
       if(s.wishHouseStars!=null)setWishHouseStars(Math.max(0,Number(s.wishHouseStars)||0));
@@ -5475,6 +5566,7 @@ function App({storageKey,playerId,playerName,themeId,switchNoticeName,onSwitchNo
       const normalizedGrowth=normalizePetGrowth(s.growth_stage,Number(s.growth_points!=null?s.growth_points:s.growthPoints||0)||0);
       setGrowthPoints(normalizedGrowth.points);
       setGrowthStage(normalizedGrowth.stage);
+      interactionGrowthRef.current=s.interactionGrowth||null;
       if(s.sfxOn!=null)setSfxOn(s.sfxOn!==false);
       if(s.neglect)setNeglect({...s.neglect,cost:0});
       if(s.approvalMode)setApprovalMode(s.approvalMode);
@@ -5487,7 +5579,7 @@ function App({storageKey,playerId,playerName,themeId,switchNoticeName,onSwitchNo
     const normalizedWishes=normalizeWishesV13(wishes);
     const normalizedMemories=wishMemoriesFromWishes(normalizedWishes,wishMemories);
     const normalizedLedger=normalizeStarLedger(starLedger);
-    const nextSave={profile,points,tasks,checked,owned,equipped,backpack,hunger,diary,wishes:normalizedWishes,wishHouseStars,wishMemories:normalizedMemories,familyPromiseRequests,starLedger:normalizedLedger,bonusTasks,officialEventProgress,achievements,streak,petMood,growth_points:growthPoints,growth_stage:growthStage,sfxOn,poops,neglect,approvalMode,[FOREST_BALLOON_SAVE_FIELD]:forestBalloonClaimed===true};
+    const nextSave={profile,points,tasks,checked,owned,equipped,backpack,hunger,diary,wishes:normalizedWishes,wishHouseStars,wishMemories:normalizedMemories,familyPromiseRequests,starLedger:normalizedLedger,bonusTasks,officialEventProgress,achievements,streak,petMood,growth_points:growthPoints,growth_stage:growthStage,interactionGrowth:interactionGrowthRef.current,sfxOn,poops,neglect,approvalMode,[FOREST_BALLOON_SAVE_FIELD]:forestBalloonClaimed===true};
     localStorage.setItem(saveKey,JSON.stringify(nextSave));
     writeRewardLedger(playerId,normalizedLedger);
     if(window.PetHabitPlatform&&window.PetHabitPlatform.markCloudSaveDirty&&cloudDirtyReadyRef.current){
@@ -5636,7 +5728,7 @@ function App({storageKey,playerId,playerName,themeId,switchNoticeName,onSwitchNo
       setPoints(p=>p+5);
       setTimeout(()=>{toast2("每日登入！+5⭐ 可以買蘋果囉🍎","#88cc88");Audio.login();},900);
     }
-    // 清理3天前的任務記錄
+    // 清理一週前的任務記錄（留一週，讓家長可以補確認）
     setChecked(prev=>{
       const cleaned={};
       const now=new Date();
@@ -5649,7 +5741,7 @@ function App({storageKey,playerId,playerName,themeId,switchNoticeName,onSwitchNo
           try{
             const d=new Date(dateStr);
             const diffDays=(now-d)/(1000*60*60*24);
-            if(diffDays<=3)cleaned[key]=prev[key];
+            if(diffDays<=TASK_RECORD_DAYS)cleaned[key]=prev[key];
           }catch(e){cleaned[key]=prev[key];}
         }else{cleaned[key]=prev[key];}
       });
@@ -5694,21 +5786,18 @@ function App({storageKey,playerId,playerName,themeId,switchNoticeName,onSwitchNo
   // streak check
   useEffect(()=>{
     if(!profile)return;
-    const day=new Date().getDay();
-    const today=new Date().toLocaleDateString("zh-TW");
-    const allDone=tasks.every(h=>!!checked["ok-"+today+"-"+h.id]);
-    if(!allDone)return;
     const lastStreakKey=playerStorageKey("lastStreak_hk");
     const lastS=localStorage.getItem(lastStreakKey);
-    if(lastS===today)return;
-    const yest=new Date();yest.setDate(yest.getDate()-1);
-    const yStr=yest.toLocaleDateString("zh-TW");
-    const ns=lastS===yStr?streak+1:1;
+    const result=getApprovedStreak(checked,tasks,streak,lastS);
+    if(!result||(result.day===lastS&&result.streak<=streak))return;
+    const ns=result.streak;
+    const before=result.day===lastS||ns>streak?streak:0;
+    const reached=(n)=>before<n&&ns>=n;
     setStreak(ns);
-    localStorage.setItem(lastStreakKey,today);
-    if(ns===3){toast2("連續3天全部完成！🔥 成就解鎖！","#FF9F3F");unlockAch("a12");}
-    if(ns===7){setPoints(p=>p+100);toast2("連續7天！🎉 獎勵+100⭐","#FFD700");unlockAch("a12");}
-    if(ns===5){toast2("連續5天！⭐ 超厲害！","#FF9F3F");}
+    localStorage.setItem(lastStreakKey,result.day);
+    if(reached(3)){toast2("連續3天全部完成！🔥 成就解鎖！","#FF9F3F");unlockAch("a12");}
+    if(reached(7)&&markRewardGranted(playerId,"streak7-"+result.startDay)){setPoints(p=>p+100);toast2("連續7天！🎉 獎勵+100⭐","#FFD700");unlockAch("a12");}
+    if(ns===5&&reached(5)){toast2("連續5天！⭐ 超厲害！","#FF9F3F");}
     unlockAch("a3");
   },[checked,profile]);
 
@@ -5975,6 +6064,11 @@ function App({storageKey,playerId,playerName,themeId,switchNoticeName,onSwitchNo
   const petType=(profile&&profile.petType)||"horse";
   const ownedPets=Array.from(new Set([...(Array.isArray(profile&&profile.ownedPets)?profile.ownedPets:[]),petType]));
   const approved=tasks.filter(h=>!!checked["ok-"+today+"-"+h.id]).length;
+  const doneToday=tasks.filter(h=>!!checked["ok-"+today+"-"+h.id]||!!checked["kid-"+today+"-"+h.id]).length;
+  const waitingToday=doneToday-approved;
+  const todayTaskHint=waitingToday>0
+    ?(doneToday===tasks.length?"都做完了！等爸媽確認，星星就會存入 💛":"有 "+waitingToday+" 個等爸媽確認 💛")
+    :tasks.length>0&&approved===tasks.length?"今天的約定都完成了！🎉":"點這裡完成今日任務 →";
   const isWeekend=day===0||day===6;
   const moodFromHabits=approved===0?0:approved<2?1:approved<4?3:approved<6?4:5;
   const mood=Math.min(5,Math.round((moodFromHabits/5*50+petMood/100*50)/20));
@@ -5995,7 +6089,8 @@ function App({storageKey,playerId,playerName,themeId,switchNoticeName,onSwitchNo
     ml:{bottom:"21%",left:"18%"},
     mr:{bottom:"21%",right:"18%"},
     bl:{bottom:"8%",left:"20%"},
-    br:{bottom:"8%",right:"18%"}
+    br:{bottom:"8%",right:"18%"},
+    rug:{bottom:"8%",left:"38%"}
   };
   const getRoomSlotPos=(slotId,item)=>item&&roomDecorPos[item.id]?roomDecorPos[item.id]:(roomDecorPos[slotId]||roomPos[slotId]||{});
   const startRoomDecorDrag=(e,slotId,item)=>{
@@ -6062,9 +6157,13 @@ function App({storageKey,playerId,playerName,themeId,switchNoticeName,onSwitchNo
     });
   };
   const reactToPetClick=()=>{
+    if(neglect.sleeping){
+      setNeglect(n=>({...n,sleeping:false}));startPetAction("yawn","嗯……你回來了！🥱",50,3000);
+      setSpeech("醒來第一眼就看到你了 💛");setTimeout(()=>setSpeech(""),3000);Audio.pat();return;
+    }
     clearTimeout(actionRef.current);
-    const msg=neglect.sleeping?"呼嚕...聽到你了":"嘿嘿，我在這裡！";
-    if(!neglect.sleeping)setPetAction("hug");
+    const msg="嘿嘿，我在這裡！";
+    setPetAction("hug");
     actionRef.current=setTimeout(()=>setPetAction("idle"),900);
     setSpeech(msg);
     setTimeout(()=>setSpeech(""),1700);
@@ -7207,6 +7306,7 @@ Maggie 阿姨才有勇氣，
         musicOn={musicOn} setMusicOn={setMusicOn}
         storageKey={saveKey} playerId={playerId}
         approvalMode={approvalMode} setApprovalMode={setApprovalMode}
+        onTaskRewarded={()=>grantGrowthPoints("daily_task",PET_GROWTH_CONFIG.rewards.daily_task)}
         isTablet={isTablet} toast2={toast2}
         initialTab={parentInitialTab}
         googleBinding={googleBinding} authUiState={authUiState} googleLoadState={googleLoadState} googleError={googleError}
@@ -8388,7 +8488,7 @@ Maggie 阿姨才有勇氣，
             </>}
             <PlayerPetStage profile={profile} equipped={equipped} petType={petType} level={lv.lv}
               hunger={hunger} mood={mood} isNight={isNight} sleeping={neglect.sleeping} dirty={neglect.dirty}
-              petAction={petAction} speech={speech||(hunger<=10?"肚子有點空空的～":"今天精神很好！")} ballVisible={ballVisible} ballX={ballX}
+              petAction={petAction} speech={speech||(neglect.sleeping?SLEEPING_PET_HINT:hunger<=10?"肚子有點空空的～":"今天精神很好！")} ballVisible={ballVisible} ballX={ballX}
               layoutMode={layoutMode} variant="home" ownerPosition={homeOwnerPos} ownerMoveMs={ownerMoveMs} growthStage={currentGrowth.stage}
               onKidClick={()=>{}}
               onPetClick={reactToPetClick}/>
@@ -8440,13 +8540,15 @@ Maggie 阿姨才有勇氣，
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
               <div style={{fontSize:fs(15),fontWeight:950,color:C.brown}}>✅ 今日任務</div>
               <div style={{...bub(C.yellow),borderRadius:999,padding:"3px 12px",
-                fontSize:fs(12),fontWeight:900,color:C.brown}}>{approved}/{tasks.length}</div>
+                fontSize:fs(12),fontWeight:900,color:C.brown}}>{doneToday}/{tasks.length}</div>
             </div>
-            <div style={{background:"rgba(0,0,0,.07)",borderRadius:99,height:isTablet?14:10,overflow:"hidden",marginBottom:5}}>
-              <div style={{width:(approved/tasks.length*100)+"%",height:"100%",borderRadius:99,
+            <div style={{position:"relative",background:"rgba(0,0,0,.07)",borderRadius:99,height:isTablet?14:10,overflow:"hidden",marginBottom:5}}>
+              <div style={{position:"absolute",left:0,top:0,width:(doneToday/Math.max(1,tasks.length)*100)+"%",height:"100%",borderRadius:99,
+                background:C.butter,opacity:.75,transition:"width .5s"}}/>
+              <div style={{position:"absolute",left:0,top:0,width:(approved/Math.max(1,tasks.length)*100)+"%",height:"100%",borderRadius:99,
                 background:"linear-gradient(90deg,"+C.butter+","+C.orange+")",transition:"width .5s"}}/>
             </div>
-            <div style={{fontSize:fs(10),color:C.soft,fontWeight:800}}>點這裡完成今日任務 →</div>
+            <div style={{fontSize:fs(10),color:C.soft,fontWeight:800}}>{todayTaskHint}</div>
           </button>
 
           <div data-home-quick-actions style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:isTablet?12:9}}>
@@ -8826,7 +8928,7 @@ Maggie 阿姨才有勇氣，
                 marginLeft:parkPetPan,fontSize:isTablet?18:13,animation:"hUp "+(0.9+i*.2)+"s "+(i*.15)+"s infinite"}}>🫧</div>))}
             <PlayerPetStage profile={profile} equipped={equipped} petType={petType} level={lv.lv}
               hunger={hunger} mood={mood} isNight={isNight} sleeping={neglect.sleeping} dirty={neglect.dirty}
-              petAction={running?"walk":petAction} feedItem={feedItem} actionText={actionText} speech={speech}
+              petAction={running?"walk":petAction} feedItem={feedItem} actionText={actionText} speech={speech||(neglect.sleeping?SLEEPING_PET_HINT:"")}
               ballVisible={ballVisible} ballX={ballX} layoutMode={layoutMode} variant="park"
               ownerPosition={parkOwnerPos} ownerMoveMs={ownerMoveMs} petLeftOverride={horseX+"%"} growthStage={currentGrowth.stage}
               onKidClick={()=>{}}
@@ -8973,7 +9075,7 @@ Maggie 阿姨才有勇氣，
 
             <PlayerPetStage profile={profile} equipped={equipped} petType={petType} level={lv.lv}
               hunger={hunger} mood={mood} isNight={isNight} sleeping={neglect.sleeping} dirty={neglect.dirty}
-              petAction={petAction} feedItem={feedItem} actionText={actionText} speech={speech}
+              petAction={petAction} feedItem={feedItem} actionText={actionText} speech={speech||(neglect.sleeping?SLEEPING_PET_HINT:"")}
               layoutMode={layoutMode} variant="room" ownerPosition={roomOwnerPos} ownerMoveMs={ownerMoveMs} petLeftOverride={petRoomX+"%"} growthStage={currentGrowth.stage}
               onKidClick={()=>{}}
               onPetClick={reactToPetClick}/>
@@ -9195,7 +9297,7 @@ Maggie 阿姨才有勇氣，
               </div>
               <div data-room-decor-category-tabs style={{display:"flex",gap:6,overflowX:"auto",paddingBottom:7,marginBottom:6}}>
                 {[
-                  ["all","全部"],["wp","壁紙"],["tl","左上"],["ml","左中"],["bl","左下"],["tr","右上"],["mr","右中"],["br","右下"]
+                  ["all","全部"],["wp","壁紙"],["tl","左上"],["ml","左中"],["bl","左下"],["tr","右上"],["mr","右中"],["br","右下"],["rug","地毯"]
                 ].map(([k,label])=><button key={k} className="btn" onClick={()=>setRoomDecorCategory(k)}
                   style={{...bub(roomDecorCategory===k?C.yellow:C.light,999),padding:"6px 10px",fontSize:10,fontWeight:950,color:C.brown,border:"none",whiteSpace:"nowrap"}}>{label}</button>)}
               </div>
