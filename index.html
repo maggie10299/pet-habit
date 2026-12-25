@@ -612,6 +612,11 @@ const OUTFITS=[
     asset:"assets/pet-accessories/founder/founder_crown.png",thumb:"assets/pet-accessories/founder/founder_crown.png",giftOnly:true,hidden:true,locked:true},
   {id:"forest_launch_balloon",slot:"floating",anchorSlot:"floating",emoji:"🎈",label:"探險氣球",price:0,
     asset:"assets/accessories/pet/forest_launch_balloon.png",thumb:"assets/accessories/pet/forest_launch_balloon.png",giftOnly:true,hidden:true,locked:true},
+  /* A tall cone sits differently from the brimmed hats, so it carries its own
+     offsets from the hat anchor: [x, y, y for the juvenile art], in percent. */
+  {id:"new_year_2027_hat",slot:"hat",anchorSlot:"hat",emoji:"🎉",label:"2027 星星派對帽",price:0,
+    asset:"assets/pet-accessories/new_year_2027_hat.webp",thumb:"assets/pet-accessories/new_year_2027_hat.webp",giftOnly:true,
+    fit:{dog:[-6,-9,-7],cat:[-7,-10,-7],fox:[-8,-5,-1],horse:[-8,-7,-4]}},
   {id:"star_scarf",slot:"neck",anchorSlot:"neck",emoji:"⭐",label:"星星領巾",price:220,
     asset:"assets/pet-accessories/star_scarf.webp",
     thumb:"assets/pet-accessories/thumbs/star_scarf.webp",hidden:true,locked:true},
@@ -895,6 +900,21 @@ const isForestBalloonLaunchWindow=(date=getForestGiftNow())=>{
 const CHRISTMAS_GIFT_END="2027-01-01T00:00:00+08:00";
 const isChristmasGiftWindow=()=>getForestGiftNow().getTime()<new Date(CHRISTMAS_GIFT_END).getTime();
 const christmasOutfitFor=(gender)=>(gender==="boy"?OUTFIT_CLOTHES_BOY:OUTFIT_CLOTHES_GIRL).find(o=>o.id===(gender==="boy"?"christmas_b":"christmas_g"));
+/* New Year 2027: a hat for the pet, plus an optional small promise the child
+   picks. The promise is only a picture on the wall: no stars, no deadline. */
+const NEW_YEAR_HAT_ID="new_year_2027_hat";
+const NEW_YEAR_GIFT_START="2027-01-01T00:00:00+08:00";
+const NEW_YEAR_GIFT_END="2027-01-11T00:00:00+08:00";
+const isNewYearGiftWindow=()=>{
+  const t=getForestGiftNow().getTime();
+  return t>=new Date(NEW_YEAR_GIFT_START).getTime()&&t<new Date(NEW_YEAR_GIFT_END).getTime();
+};
+const NEW_YEAR_PROMISES=[
+  {id:"sleep",icon:"🌙",label:"早點睡覺"},
+  {id:"bag",icon:"🎒",label:"整理書包"},
+  {id:"teeth",icon:"🪥",label:"好好刷牙"},
+  {id:"read",icon:"📖",label:"讀一本書"}
+];
 const isForestBalloonAfterLaunch=(date=getForestGiftNow())=>date.getTime()>new Date(FOREST_BALLOON_LAUNCH_END).getTime();
 const isPetHabitSaveKey=(key)=>isPetHabitOfficialSaveKey(key);
 const getPetHabitSaveKeys=()=>Object.keys(localStorage).filter(isPetHabitSaveKey);
@@ -2065,6 +2085,8 @@ function PetImg({petType,mood,hunger,running,eating,isNight,sleeping,size,style,
       y:(raw.y||0)+(kind==="back"?(growth.bodyY||0):(growth.stage==="teen"?-1:growth.stage==="growing" ? -.5:0)),
       width:(raw.width||raw.w||42)*(growth.anchorScale||1)
     };
+    const fit=item.fit&&item.fit[t];
+    if(fit){a.x=(a.x||0)+fit[0];a.y+=growth.stage==="juvenile"?fit[2]:fit[1];}
     const baseW=160*s;
     return <div style={{position:"absolute",left:a.x+"%",top:a.y+"%",transform:"translate(-50%,-50%) rotate("+((a.rotation!=null?a.rotation:a.rot)||0)+"deg)",zIndex:a.zIndex||5,
       pointerEvents:"none",filter:"drop-shadow(0 3px 1px rgba(80,50,20,.10))",animation:kind==="floating"?"balloonFloat 3.4s ease-in-out infinite":undefined}}>
@@ -4532,6 +4554,7 @@ function App({storageKey,playerId,playerName,themeId,switchNoticeName,onSwitchNo
   const [forestBalloonGiftStep,setForestBalloonGiftStep]=useState("letter");
   const [forestBalloonGiftContext,setForestBalloonGiftContext]=useState("launch");
   const [christmasGiftStep,setChristmasGiftStep]=useState("letter");
+  const [newYearGiftStep,setNewYearGiftStep]=useState("letter");
   const [outingScene,setOutingScene]=useState(()=>localStorage.getItem(playerStorageKey("outingScene_hk"))||"park");
   const [adventureKeys,setAdventureKeys]=useState(()=>AdventureKeyManager.read(playerId));
   const [adventureStarting,setAdventureStarting]=useState(false);
@@ -5716,6 +5739,14 @@ function App({storageKey,playerId,playerName,themeId,switchNoticeName,onSwitchNo
     setModal("christmasGift");
   },[profile,modal,owned,focusEndsAt,neglect.welcomePending]);
 
+  useEffect(()=>{
+    if(!profile||!profile.gender||modal!=null||focusEndsAt||neglect.welcomePending)return;
+    if(!isNewYearGiftWindow()||owned.indexOf(NEW_YEAR_HAT_ID)>=0)return;
+    if(localStorage.getItem(SCHOOL_SCENE_CEREMONY_KEY)!=="true")return;
+    setNewYearGiftStep("letter");
+    setModal("newYearGift");
+  },[profile,modal,owned,focusEndsAt,neglect.welcomePending]);
+
   // streak check
   useEffect(()=>{
     if(!profile)return;
@@ -6285,6 +6316,18 @@ function App({storageKey,playerId,playerName,themeId,switchNoticeName,onSwitchNo
   };
   // Closing early still keeps the gift, so nobody misses it by tapping ✕.
   const closeChristmasGift=()=>{claimChristmasGift();setModal(null);};
+  const claimNewYearGift=()=>{
+    if(owned.indexOf(NEW_YEAR_HAT_ID)>=0)return;
+    setOwned(o=>Array.from(new Set([...(o||[]),NEW_YEAR_HAT_ID])));
+    setEquipped(e=>({...e,hat:NEW_YEAR_HAT_ID}));
+    Audio.achieve();
+  };
+  const closeNewYearGift=()=>{claimNewYearGift();setModal(null);};
+  const chooseNewYearPromise=(id)=>{
+    setProfile(p=>({...p,newYearPromise2027:id}));
+    Audio.check();
+    setNewYearGiftStep("done");
+  };
   const closeForestBalloonGift=()=>{
     setModal(null);
     setForestBalloonGiftStep("letter");
@@ -7032,6 +7075,74 @@ Maggie 阿姨才有勇氣，
             <button className="btn" onClick={()=>setModal(null)}
               style={{...bub(C.light,999),width:"100%",padding:"11px 0",fontSize:13,fontWeight:900,color:C.soft,border:"none"}}>
               之後再穿
+            </button>
+          </>;
+        })()}
+      </Overlay>}
+
+      {modal==="newYearGift"&&<Overlay onClose={closeNewYearGift}>
+        {(()=>{
+          const petName=(profile&&profile.petName)||"小寵物";
+          const picked=NEW_YEAR_PROMISES.find(n=>n.id===(profile&&profile.newYearPromise2027));
+          const sparkles=<>
+            <span style={{position:"absolute",left:"12%",top:"22%",fontSize:24,animation:"sparkleFloat 1.8s ease-in-out infinite"}}>✨</span>
+            <span style={{position:"absolute",right:"15%",top:"30%",fontSize:20,animation:"sparkleFloat 2.2s .25s ease-in-out infinite"}}>✨</span>
+            <span style={{position:"absolute",left:"23%",bottom:"18%",fontSize:18,animation:"sparkleFloat 2s .4s ease-in-out infinite"}}>✨</span>
+            <span style={{position:"absolute",right:"24%",bottom:"16%",fontSize:22,animation:"sparkleFloat 2.4s .15s ease-in-out infinite"}}>✨</span>
+          </>;
+          if(newYearGiftStep==="letter")return <>
+            <div style={{fontSize:40,textAlign:"center",marginBottom:8}}>🎆</div>
+            {Sh("Maggie 阿姨來信")}
+            <div style={{...bub("#FFF8E8",22),padding:"20px 16px",border:"2px solid rgba(245,166,35,.22)",marginBottom:16,textAlign:"center"}}>
+              <div style={{fontSize:13,fontWeight:800,color:C.brown,lineHeight:1.9}}>
+                新年快樂！<br/>2027 年，也請和{petName}<br/>一起長大喔 ❤️
+              </div>
+            </div>
+            <button className="btn" onClick={()=>{claimNewYearGift();setNewYearGiftStep("reveal");}}
+              style={{...bub(C.orange,999),width:"100%",padding:"13px 0",fontSize:15,fontWeight:900,color:"#fff",border:"none"}}>
+              打開禮物
+            </button>
+          </>;
+          if(newYearGiftStep==="reveal")return <>
+            <div style={{position:"relative",marginBottom:14}}>
+              {sparkles}
+              <div style={{...bub("linear-gradient(180deg,#FFF9E8,#FFF0C4)",24),padding:"62px 14px 12px",border:"none",textAlign:"center",boxShadow:"0 10px 24px rgba(116,75,35,.10)"}}>
+                <PetImg petType={petType} mood={4} size={1} hat={NEW_YEAR_HAT_ID} growthStage={currentGrowth.stage}/>
+                <div style={{fontSize:16,fontWeight:900,color:C.brown,marginTop:8}}>🎉 2027 星星派對帽</div>
+              </div>
+            </div>
+            <div style={{fontSize:13,fontWeight:800,color:C.soft,lineHeight:1.8,textAlign:"center",marginBottom:14}}>
+              {petName}戴上新帽子囉！
+            </div>
+            <button className="btn" onClick={()=>setNewYearGiftStep("choose")}
+              style={{...bub(C.orange,999),width:"100%",padding:"13px 0",fontSize:15,fontWeight:900,color:"#fff",border:"none"}}>
+              好可愛！
+            </button>
+          </>;
+          if(newYearGiftStep==="choose")return <>
+            {Sh("今年想和"+petName+"練習什麼？")}
+            <div style={{fontSize:12,fontWeight:800,color:C.soft,textAlign:"center",marginBottom:12}}>選一個，掛在房間牆上</div>
+            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:12}}>
+              {NEW_YEAR_PROMISES.map(n=><button key={n.id} data-new-year-promise={n.id} className="btn" onClick={()=>chooseNewYearPromise(n.id)}
+                style={{...bub(picked&&picked.id===n.id?C.yellow:C.light,20),padding:"16px 6px",textAlign:"center",border:"2px solid rgba(116,75,35,.10)"}}>
+                <div style={{fontSize:36,marginBottom:4}}>{n.icon}</div>
+                <div style={{fontSize:14,fontWeight:900,color:C.brown}}>{n.label}</div>
+              </button>)}
+            </div>
+            <button className="btn" onClick={()=>setModal(null)}
+              style={{...bub(C.card,999),width:"100%",padding:"12px 0",fontSize:13,fontWeight:900,color:C.soft,border:"none"}}>
+              {picked?"不用換":"先不選"}
+            </button>
+          </>;
+          return <>
+            <div style={{fontSize:56,textAlign:"center",marginBottom:6}}>{picked&&picked.icon}</div>
+            {Sh("2027 一起"+(picked?picked.label:""))}
+            <div style={{fontSize:13,fontWeight:800,color:C.soft,lineHeight:1.8,textAlign:"center",marginBottom:16}}>
+              卡片掛在房間牆上囉！<br/>想換的時候，點一下卡片就可以。
+            </div>
+            <button className="btn" onClick={()=>{setModal(null);setTab("room");}}
+              style={{...bub(C.orange,999),width:"100%",padding:"13px 0",fontSize:15,fontWeight:900,color:"#fff",border:"none"}}>
+              去房間看看
             </button>
           </>;
         })()}
@@ -7984,7 +8095,7 @@ Maggie 阿姨才有勇氣，
       </Overlay>}
 
       {modal==="petAccessoryInfo"&&<Overlay onClose={()=>setModal(null)}>
-        {(()=>{const accessoryIds=["summer_straw_hat","flower_crown","blue_bow_collar","red_bow_collar","founder_crown",FOREST_BALLOON_ID];
+        {(()=>{const accessoryIds=["summer_straw_hat","flower_crown","blue_bow_collar","red_bow_collar","founder_crown",NEW_YEAR_HAT_ID,FOREST_BALLOON_ID];
           const items=getOwnedCollection(OUTFITS.filter(o=>accessoryIds.includes(o.id)),owned);
           const selectedItem=items.find(o=>equipped[o.slot||o.anchorSlot||"hat"]===o.id)||items[0];
           const selectedSlot=selectedItem&&(selectedItem.slot||selectedItem.anchorSlot||"hat");
@@ -9020,6 +9131,17 @@ Maggie 阿姨才有勇氣，
               <div style={{position:"absolute",left:"50%",top:0,bottom:0,width:3,background:"#E4B86E"}}/>
               <div style={{position:"absolute",top:"50%",left:0,right:0,height:3,background:"#E4B86E"}}/>
             </div>
+
+            {(()=>{const promise=NEW_YEAR_PROMISES.find(n=>n.id===profile.newYearPromise2027);
+              if(!promise)return null;
+              return <button className="btn" data-new-year-card={promise.id} aria-label={"2027 小約定："+promise.label} disabled={roomEdit}
+                onClick={e=>{e.stopPropagation();setNewYearGiftStep("choose");setModal("newYearGift");}}
+                style={{position:"absolute",left:"50%",top:"19%",transform:"translateX(-50%) rotate(-2deg)",zIndex:3,minWidth:64,minHeight:60,padding:"5px 7px 6px",
+                  borderRadius:10,background:"#FFFDF4",border:"2px solid #E7C173",boxShadow:"0 3px 5px rgba(116,75,35,.18)",textAlign:"center"}}>
+                <span style={{display:"block",fontSize:9,fontWeight:900,color:"#B27A1E"}}>⭐ 2027</span>
+                <span style={{display:"block",fontSize:20,lineHeight:1.2}}>{promise.icon}</span>
+                <span style={{display:"block",fontSize:10,fontWeight:900,color:C.brown,whiteSpace:"nowrap"}}>{promise.label}</span>
+              </button>;})()}
 
             {/* Wall 4, rugs 5, large furniture 7, small decor 8, owner 9, pet 10.
                 Existing slots still control ownership/replacement; visual kind controls layering. */}
