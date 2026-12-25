@@ -2047,6 +2047,13 @@ function OwnerImg({gender,outfitId,size,style}){
     userSelect:"none",pointerEvents:"none",...style}}/>;
 }
 
+/* How much lower the head is than in the normal pose, in percent, for each
+   growth stage [juvenile, growing, teen]. Measured from the pet art. */
+const PET_HEAD_DROP={
+  cat:{happy:[12,13,14],lonely:[29,31,32]},
+  fox:{lonely:[22,23,23]},
+  horse:{lonely:[20,23,26]}
+};
 function PetImg({petType,mood,hunger,running,eating,isNight,sleeping,size,style,hat,neck,back,body,floating,acc,growthStage}){
   const t=petType||"horse";
   const m=mood==null?4:mood;
@@ -2086,7 +2093,10 @@ function PetImg({petType,mood,hunger,running,eating,isNight,sleeping,size,style,
       width:(raw.width||raw.w||42)*(growth.anchorScale||1)
     };
     const fit=item.fit&&item.fit[t];
-    if(fit){a.x=(a.x||0)+fit[0];a.y+=growth.stage==="juvenile"?fit[2]:fit[1];}
+    if(fit){
+      const drop=((PET_HEAD_DROP[t]||{})[state]||[0,0,0])[["juvenile","growing","teen"].indexOf(growth.stage)]||0;
+      a.x=(a.x||0)+fit[0];a.y+=(growth.stage==="juvenile"?fit[2]:fit[1])+drop;
+    }
     const baseW=160*s;
     return <div style={{position:"absolute",left:a.x+"%",top:a.y+"%",transform:"translate(-50%,-50%) rotate("+((a.rotation!=null?a.rotation:a.rot)||0)+"deg)",zIndex:a.zIndex||5,
       pointerEvents:"none",filter:"drop-shadow(0 3px 1px rgba(80,50,20,.10))",animation:kind==="floating"?"balloonFloat 3.4s ease-in-out infinite":undefined}}>
