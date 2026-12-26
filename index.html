@@ -97,9 +97,14 @@ input,textarea{font-family:'Nunito',sans-serif;outline:none;border:none;backgrou
 .wish-jar-celebrate{animation:wishJarGlow .8s ease-out;}
 .wish-star-flight{position:absolute;left:calc(50% - 10px);top:-8px;pointer-events:none;font-size:22px;animation:wishStarIntoJar .7s ease-in both;}
 .wish-scene-button{min-height:44px;}
+@keyframes wishPetHop{0%,100%{transform:translateY(0)}30%{transform:translateY(-16px) rotate(-3deg)}60%{transform:translateY(-6px) rotate(3deg)}}
+@keyframes wishTwinkle{0%,100%{opacity:.25;transform:scale(.7)}50%{opacity:1;transform:scale(1.1)}}
+.wish-pet-hop{animation:wishPetHop .7s ease-in-out 1;}
+.wish-pet-cheer{animation:wishPetHop 1.5s ease-in-out infinite;}
+.wish-twinkle{position:absolute;pointer-events:none;animation:wishTwinkle 1.8s ease-in-out infinite;}
 [data-room-editing="true"] [data-player-pet-stage="room"] button{pointer-events:none!important;}
 [data-room-editing="true"] [data-room-furniture]>.btn:active{transform:none!important;}
-@media(prefers-reduced-motion:reduce){.wish-jar-celebrate,.wish-star-flight{animation:none!important}.wish-star-flight{display:none}}
+@media(prefers-reduced-motion:reduce){.wish-jar-celebrate,.wish-star-flight,.wish-pet-hop,.wish-pet-cheer,.wish-twinkle{animation:none!important}.wish-star-flight{display:none}}
 </style>
 </head>
 <body>
@@ -127,7 +132,7 @@ input,textarea{font-family:'Nunito',sans-serif;outline:none;border:none;backgrou
 <script>
 const PRODUCT="pet_habit";
 const VERSION="v1.3.2";
-window.MaggieAnalytics&&window.MaggieAnalytics.init({product:PRODUCT,version:VERSION,build:"production-20261016"});
+window.MaggieAnalytics&&window.MaggieAnalytics.init({product:PRODUCT,version:VERSION,build:"production-20261225"});
 </script>
 <script>
 // Production public client configuration. Authorization remains enforced by Supabase Auth and RLS.
@@ -135,7 +140,7 @@ window.SUPABASE_URL="https://qzhgbzicnhztortqtnuw.supabase.co";
 window.SUPABASE_PUBLISHABLE_KEY="sb_publishable_bLyjC-mv1CXtP4xbvUfg2Q_x7FEET3H";
 window.APP_ENV="production";
 window.APP_VERSION="v1.3.2";
-window.APP_BUILD_ID="production-20261016";
+window.APP_BUILD_ID="production-20261225";
 window.FEATURE_CLOUD_SAVE=true;
 window.FEATURE_GOOGLE_LOGIN=true;
 window.FEATURE_ADVENTURE=true;
@@ -386,6 +391,14 @@ const WISH_ICONS=["🌟","🎨","📚","🧸","🚲","🎂","🎮","🍦","🎒"
 const FAMILY_PROMISE_ICONS=["🍦","🏖️","🎬","📚","🚲","🍕","🧁","🎨","🌳","🎁"];
 const WISH_TARGET_OPTIONS=[10,20,30,50,100,200];
 const WISH_DEPOSIT_OPTIONS=[1,5,10];
+// Ideas are things to do together, so a child who cannot type yet can still make a wish.
+const WISH_IDEAS=[["🌳","一起去公園玩"],["🍕","選一次晚餐"],["🎬","全家一起看電影"],["🧁","一起做點心"],["📖","多聽一個睡前故事"],["🎲","一起玩桌遊"]];
+// Amounts offered for the current wish; the last one fills it exactly when there are enough stars.
+const wishDepositChoices=(remaining,points)=>{
+  if(!(remaining>0))return WISH_DEPOSIT_OPTIONS;
+  const steps=[...WISH_DEPOSIT_OPTIONS,50].filter(v=>v<remaining);
+  return points>=remaining?[...steps.slice(-3),remaining]:steps;
+};
 const STARTER_ROOM_BED_ID="cream_wood_bed";
 const normalizeWishV13=(wish)=>{
   if(!wish||typeof wish!=="object")return null;
@@ -599,6 +612,11 @@ const OUTFITS=[
     asset:"assets/pet-accessories/founder/founder_crown.png",thumb:"assets/pet-accessories/founder/founder_crown.png",giftOnly:true,hidden:true,locked:true},
   {id:"forest_launch_balloon",slot:"floating",anchorSlot:"floating",emoji:"🎈",label:"探險氣球",price:0,
     asset:"assets/accessories/pet/forest_launch_balloon.png",thumb:"assets/accessories/pet/forest_launch_balloon.png",giftOnly:true,hidden:true,locked:true},
+  /* A tall cone sits differently from the brimmed hats, so it carries its own
+     offsets from the hat anchor: [x, y, y for the juvenile art], in percent. */
+  {id:"new_year_2027_hat",slot:"hat",anchorSlot:"hat",emoji:"🎉",label:"2027 星星派對帽",price:0,
+    asset:"assets/pet-accessories/new_year_2027_hat.webp",thumb:"assets/pet-accessories/new_year_2027_hat.webp",giftOnly:true,
+    fit:{dog:[-6,-9,-7],cat:[-7,-10,-7],fox:[-8,-5,-1],horse:[-8,-7,-4]}},
   {id:"star_scarf",slot:"neck",anchorSlot:"neck",emoji:"⭐",label:"星星領巾",price:220,
     asset:"assets/pet-accessories/star_scarf.webp",
     thumb:"assets/pet-accessories/thumbs/star_scarf.webp",hidden:true,locked:true},
@@ -612,7 +630,8 @@ const OUTFITS=[
     asset:"assets/pet-accessories/pending/pet_accessory_orange_checker_skirt.png",
     thumb:"assets/pet-accessories/pending/thumbs/pet_accessory_orange_checker_skirt.png",pending:true,hidden:true,locked:true},
 ];
-const isSellableCatalogItem=(item)=>!!item&&!item.giftOnly&&!item.hidden&&!item.pending&&!item.eventOnly;
+const isSellableCatalogItem=(item)=>!!item&&!item.giftOnly&&!item.hidden&&!item.pending&&!item.eventOnly&&
+  !(item.sellFrom&&getForestGiftNow().getTime()<new Date(item.sellFrom).getTime());
 const getSellableCatalog=(items)=>(items||[]).filter(isSellableCatalogItem);
 const getOwnedCollection=(items,ownedIds)=>(items||[]).filter(item=>(ownedIds||[]).indexOf(item.id)>=0);
 /* Original OUTFITS (pet hats/accessories) — disabled 2026/06/23, kept for reference:
@@ -643,6 +662,7 @@ const OUTFIT_CLOTHES_GIRL=[
   {id:"founder_g_01",label:"👕 活力運動套裝",price:380,gender:"girl",slot:"outfit"},
   {id:"founder_g_02",label:"🌙 星星晚安睡衣",price:380,gender:"girl",slot:"outfit"},
   {id:"forest_explorer_g",label:"🌲 森林探險套裝",price:420,gender:"girl",slot:"outfit"},
+  {id:"christmas_g",label:"🎄 聖誕派對套裝",price:420,gender:"girl",slot:"outfit",sellFrom:"2027-01-01T00:00:00+08:00"},
 ];
 const OUTFIT_CLOTHES_BOY=[
   {id:"casual_b",label:"🌿 休閒",price:100,gender:"boy",slot:"outfit"},
@@ -652,6 +672,7 @@ const OUTFIT_CLOTHES_BOY=[
   {id:"founder_b_01",label:"👕 運動套裝",price:380,gender:"boy",slot:"outfit"},
   {id:"founder_b_02",label:"🌙 星星晚安睡衣",price:380,gender:"boy",slot:"outfit"},
   {id:"forest_explorer_b",label:"🌲 森林探險套裝",price:420,gender:"boy",slot:"outfit"},
+  {id:"christmas_b",label:"🎄 聖誕派對套裝",price:420,gender:"boy",slot:"outfit",sellFrom:"2027-01-01T00:00:00+08:00"},
 ];
 /* Original KID_ITEMS (kid clothing, 20+ pieces across top/bottom/shoes/hat/acc) —
    disabled 2026/06/23 per requirement to drop the SVG paper-doll clothing system in
@@ -775,7 +796,7 @@ const JIT_TUTORIALS={
   park:{icon:"🌈",title:"出去玩",steps:["可以帶寵物與小主人到不同地方玩。","人物和寵物可以分開拖移。","今天一起創造快樂回憶。"]},
   desk:{icon:"📚",title:"書桌",steps:["有些孩子不知道先做哪一件事。","抽一張小紙條，先完成今天的一個小約定。"]},
   focus:{icon:"⏳",title:"專注",steps:["孩子對時間還沒有概念。","透過沙漏，一步一步完成眼前的小任務。"]},
-  wish:{icon:"🌟",title:"願望",steps:["願望不是馬上完成。","而是陪孩子一起努力，慢慢實現。"]},
+  wish:{icon:"🌟",title:"願望",steps:["許一個願望，請家人一起決定要存幾顆星星。","完成小約定得到星星，再放進星星罐。","存夠了，就和家人一起實現！"]},
   events:{icon:"🎉",title:"活動挑戰",steps:["除了每天的小約定，偶爾也來挑戰新的目標。","一起累積更多成長回憶。"]}
   ,forest_memory:{icon:"🃏",title:"森林翻翻樂",steps:["翻開兩張一樣的動物，就配對成功囉！","先點一張牌，再找找牠的好朋友。"]}
   ,forest_sudoku:{icon:"🔮",title:"森林圖案盤",steps:["每一排、每一列，圖案都不能重複喔！","先點空格，再選下面的小圖案。"]}
@@ -874,6 +895,26 @@ const isForestBalloonLaunchWindow=(date=getForestGiftNow())=>{
   const t=date.getTime();
   return t>=new Date(FOREST_BALLOON_LAUNCH_START).getTime()&&t<=new Date(FOREST_BALLOON_LAUNCH_END).getTime();
 };
+/* Christmas 2026: a gift for every child who opens the game until the end of
+   2026/12/31 (Taiwan time); from 2027/1/1 the outfit is sold in the shop. */
+const CHRISTMAS_GIFT_END="2027-01-01T00:00:00+08:00";
+const isChristmasGiftWindow=()=>getForestGiftNow().getTime()<new Date(CHRISTMAS_GIFT_END).getTime();
+const christmasOutfitFor=(gender)=>(gender==="boy"?OUTFIT_CLOTHES_BOY:OUTFIT_CLOTHES_GIRL).find(o=>o.id===(gender==="boy"?"christmas_b":"christmas_g"));
+/* New Year 2027: a hat for the pet, plus an optional small promise the child
+   picks. The promise is only a picture on the wall: no stars, no deadline. */
+const NEW_YEAR_HAT_ID="new_year_2027_hat";
+const NEW_YEAR_GIFT_START="2027-01-01T00:00:00+08:00";
+const NEW_YEAR_GIFT_END="2027-01-11T00:00:00+08:00";
+const isNewYearGiftWindow=()=>{
+  const t=getForestGiftNow().getTime();
+  return t>=new Date(NEW_YEAR_GIFT_START).getTime()&&t<new Date(NEW_YEAR_GIFT_END).getTime();
+};
+const NEW_YEAR_PROMISES=[
+  {id:"sleep",icon:"🌙",label:"早點睡覺"},
+  {id:"bag",icon:"🎒",label:"整理書包"},
+  {id:"teeth",icon:"🪥",label:"好好刷牙"},
+  {id:"read",icon:"📖",label:"讀一本書"}
+];
 const isForestBalloonAfterLaunch=(date=getForestGiftNow())=>date.getTime()>new Date(FOREST_BALLOON_LAUNCH_END).getTime();
 const isPetHabitSaveKey=(key)=>isPetHabitOfficialSaveKey(key);
 const getPetHabitSaveKeys=()=>Object.keys(localStorage).filter(isPetHabitSaveKey);
@@ -1625,6 +1666,8 @@ const IMG={
   owner_boy_founder_b_02:"assets/owner/boy/founder_b_02.png",
   owner_girl_forest_explorer_g:"assets/owner/girl/forest_explorer_g.png",
   owner_boy_forest_explorer_b:"assets/owner/boy/forest_explorer_b.png",
+  owner_girl_christmas_g:"assets/owner/girl/christmas_g.webp",
+  owner_boy_christmas_b:"assets/owner/boy/christmas_b.webp",
   owner_girl_normal:"assets/owner/girl/normal.webp",
   horse_normal:"assets/pets/horse/normal.webp",
   horse_happy:"assets/pets/horse/happy.webp",
@@ -2004,6 +2047,13 @@ function OwnerImg({gender,outfitId,size,style}){
     userSelect:"none",pointerEvents:"none",...style}}/>;
 }
 
+/* How much lower the head is than in the normal pose, in percent, for each
+   growth stage [juvenile, growing, teen]. Measured from the pet art. */
+const PET_HEAD_DROP={
+  cat:{happy:[12,13,14],lonely:[29,31,32]},
+  fox:{lonely:[22,23,23]},
+  horse:{lonely:[20,23,26]}
+};
 function PetImg({petType,mood,hunger,running,eating,isNight,sleeping,size,style,hat,neck,back,body,floating,acc,growthStage}){
   const t=petType||"horse";
   const m=mood==null?4:mood;
@@ -2042,6 +2092,11 @@ function PetImg({petType,mood,hunger,running,eating,isNight,sleeping,size,style,
       y:(raw.y||0)+(kind==="back"?(growth.bodyY||0):(growth.stage==="teen"?-1:growth.stage==="growing" ? -.5:0)),
       width:(raw.width||raw.w||42)*(growth.anchorScale||1)
     };
+    const fit=item.fit&&item.fit[t];
+    if(fit){
+      const drop=((PET_HEAD_DROP[t]||{})[state]||[0,0,0])[["juvenile","growing","teen"].indexOf(growth.stage)]||0;
+      a.x=(a.x||0)+fit[0];a.y+=(growth.stage==="juvenile"?fit[2]:fit[1])+drop;
+    }
     const baseW=160*s;
     return <div style={{position:"absolute",left:a.x+"%",top:a.y+"%",transform:"translate(-50%,-50%) rotate("+((a.rotation!=null?a.rotation:a.rot)||0)+"deg)",zIndex:a.zIndex||5,
       pointerEvents:"none",filter:"drop-shadow(0 3px 1px rgba(80,50,20,.10))",animation:kind==="floating"?"balloonFloat 3.4s ease-in-out infinite":undefined}}>
@@ -2986,6 +3041,7 @@ function ParentPanel({profile,checked,setChecked,points,setPoints,setStarLedger,
   const [giftCode,setGiftCode]=useState("");
   const [giftCodeMsg,setGiftCodeMsg]=useState("");
   const [wishTargetDraft,setWishTargetDraft]=useState(50);
+  const wishDailyStars=Math.min(100,(tasks||[]).reduce((sum,t)=>sum+(Number(t&&t.pts)||0),0));
   const [promiseName,setPromiseName]=useState("");
   const [promiseIcon,setPromiseIcon]=useState("🍦");
   const [promiseCost,setPromiseCost]=useState(20);
@@ -3620,6 +3676,9 @@ function ParentPanel({profile,checked,setChecked,points,setPoints,setStarLedger,
               </div>
               {(w.status===WISH_STATUS.WAITING_PARENT_APPROVAL||w.status===WISH_STATUS.CHANGE_REQUESTED)&&<div style={{marginTop:10}}>
                 {w.legacyTargetStars&&<div style={{fontSize:10,fontWeight:850,color:C.soft,marginBottom:7}}>舊願望參考：{w.legacyTargetStars}⭐</div>}
+                {wishDailyStars>0&&wishTargetDraft>0&&<div data-parent-wish-days style={{fontSize:11,fontWeight:900,color:C.brown,lineHeight:1.6,marginBottom:8}}>
+                  小約定每天最多 {wishDailyStars}⭐，{wishTargetDraft}⭐ 最快大約 {Math.ceil(wishTargetDraft/wishDailyStars)} 天
+                </div>}
                 <div style={{display:"flex",gap:6,flexWrap:"wrap",alignItems:"center"}}>
                   {WISH_TARGET_OPTIONS.map(v=><button key={v} className="btn" onClick={()=>setWishTargetDraft(v)}
                     style={{...bub(wishTargetDraft===v?C.yellow:C.card,999),padding:"6px 9px",fontSize:11,fontWeight:900,color:C.brown,border:"none"}}>{v}⭐</button>)}
@@ -4504,6 +4563,8 @@ function App({storageKey,playerId,playerName,themeId,switchNoticeName,onSwitchNo
   const [forestBalloonClaimed,setForestBalloonClaimed]=useState(()=>localStorage.getItem(playerStorageKey(FOREST_BALLOON_LOCAL_KEY))==="true");
   const [forestBalloonGiftStep,setForestBalloonGiftStep]=useState("letter");
   const [forestBalloonGiftContext,setForestBalloonGiftContext]=useState("launch");
+  const [christmasGiftStep,setChristmasGiftStep]=useState("letter");
+  const [newYearGiftStep,setNewYearGiftStep]=useState("letter");
   const [outingScene,setOutingScene]=useState(()=>localStorage.getItem(playerStorageKey("outingScene_hk"))||"park");
   const [adventureKeys,setAdventureKeys]=useState(()=>AdventureKeyManager.read(playerId));
   const [adventureStarting,setAdventureStarting]=useState(false);
@@ -4536,6 +4597,12 @@ function App({storageKey,playerId,playerName,themeId,switchNoticeName,onSwitchNo
   const [modal,setModal]=useState(null);
   const [phoneScreen,setPhoneScreen]=useState("home");
   const [parentInitialTab,setParentInitialTab]=useState("tasks");
+  const parentReturnModalRef=useRef(null);
+  const openParentWishFromHouse=()=>{
+    parentReturnModalRef.current="wishHouse";
+    setParentInitialTab("wish");
+    setModal("parent");
+  };
   const [helpTopic,setHelpTopic]=useState(null);
   const [helpTopicForce,setHelpTopicForce]=useState(false);
   const [coachHint,setCoachHint]=useState(null);
@@ -4969,6 +5036,8 @@ function App({storageKey,playerId,playerName,themeId,switchNoticeName,onSwitchNo
   const requestChangePersonalWish=(wishId,nextName,nextIcon)=>{
     const wish=getCurrentPersonalWish(wishes);
     if(!wish||wish.id!==wishId)return false;
+    // The stars are already used at this point; changing the wish would lose them.
+    if(wish.status===WISH_STATUS.WAITING_FULFILLMENT||wish.status===WISH_STATUS.READY_FOR_PARENT)return false;
     setWishes(ws=>normalizeWishesV13(ws).map(w=>w.id===wishId?{...w,pendingName:nextName.trim(),pendingIcon:nextIcon||w.icon,status:WISH_STATUS.CHANGE_REQUESTED,changeRequestedAt:new Date().toISOString()}:w));
     toast2("換願望的想法送給爸爸媽媽了 💛",C.yellow);
     return true;
@@ -5670,6 +5739,24 @@ function App({storageKey,playerId,playerName,themeId,switchNoticeName,onSwitchNo
     setModal("schoolSceneGift");
   },[profile,modal,founderGiftEligible]);
 
+  // Christmas gift: waits for the first-visit letter, and shows until the
+  // outfit is owned (ownership is saved and backed up with the child).
+  useEffect(()=>{
+    if(!profile||!profile.gender||modal!=null||focusEndsAt||neglect.welcomePending)return;
+    if(!isChristmasGiftWindow()||owned.indexOf(christmasOutfitFor(profile.gender).id)>=0)return;
+    if(localStorage.getItem(SCHOOL_SCENE_CEREMONY_KEY)!=="true")return;
+    setChristmasGiftStep("letter");
+    setModal("christmasGift");
+  },[profile,modal,owned,focusEndsAt,neglect.welcomePending]);
+
+  useEffect(()=>{
+    if(!profile||!profile.gender||modal!=null||focusEndsAt||neglect.welcomePending)return;
+    if(!isNewYearGiftWindow()||owned.indexOf(NEW_YEAR_HAT_ID)>=0)return;
+    if(localStorage.getItem(SCHOOL_SCENE_CEREMONY_KEY)!=="true")return;
+    setNewYearGiftStep("letter");
+    setModal("newYearGift");
+  },[profile,modal,owned,focusEndsAt,neglect.welcomePending]);
+
   // streak check
   useEffect(()=>{
     if(!profile)return;
@@ -6024,7 +6111,7 @@ function App({storageKey,playerId,playerName,themeId,switchNoticeName,onSwitchNo
     if(points<item.price){toast2("星星不夠喔！😢","#e05060");return;}
     if(FOODS.some(f=>f.id===item.id)){setBackpack(b=>({...b,[item.id]:(b[item.id]||0)+1}));}
     else{if(owned.indexOf(item.id)>=0){toast2("已經擁有了！");return;}setOwned(o=>[...o,item.id]);}
-    setPoints(p=>p-item.price);toast2("買到了！"+item.emoji+" "+item.label+" 💛");
+    setPoints(p=>p-item.price);toast2("買到了！"+(item.emoji?item.emoji+" ":"")+item.label+" 💛");
     Audio.buy();unlockAch("a7");
   };
   const equip=(item)=>{
@@ -6229,6 +6316,27 @@ function App({storageKey,playerId,playerName,themeId,switchNoticeName,onSwitchNo
     Audio.achieve();
     setForestBalloonGiftStep("done");
     toast2("探險氣球已加入寵物配件！🎈",C.yellow);
+  };
+  const claimChristmasGift=()=>{
+    const outfit=christmasOutfitFor(profile&&profile.gender);
+    if(owned.indexOf(outfit.id)>=0)return;
+    setOwned(o=>Array.from(new Set([...(o||[]),outfit.id])));
+    Audio.achieve();
+    toast2("聖誕派對套裝已放進衣櫃！🎄",C.yellow);
+  };
+  // Closing early still keeps the gift, so nobody misses it by tapping ✕.
+  const closeChristmasGift=()=>{claimChristmasGift();setModal(null);};
+  const claimNewYearGift=()=>{
+    if(owned.indexOf(NEW_YEAR_HAT_ID)>=0)return;
+    setOwned(o=>Array.from(new Set([...(o||[]),NEW_YEAR_HAT_ID])));
+    setEquipped(e=>({...e,hat:NEW_YEAR_HAT_ID}));
+    Audio.achieve();
+  };
+  const closeNewYearGift=()=>{claimNewYearGift();setModal(null);};
+  const chooseNewYearPromise=(id)=>{
+    setProfile(p=>({...p,newYearPromise2027:id}));
+    Audio.check();
+    setNewYearGiftStep("done");
   };
   const closeForestBalloonGift=()=>{
     setModal(null);
@@ -6911,6 +7019,145 @@ Maggie 阿姨才有勇氣，
         })()}
       </Overlay>}
 
+      {modal==="christmasGift"&&<Overlay onClose={closeChristmasGift}>
+        {(()=>{
+          const outfit=christmasOutfitFor(profile&&profile.gender);
+          const art=IMG[(profile&&profile.gender==="boy"?"owner_boy_":"owner_girl_")+outfit.id];
+          const sparkles=<>
+            <span style={{position:"absolute",left:"12%",top:"22%",fontSize:24,animation:"sparkleFloat 1.8s ease-in-out infinite"}}>✨</span>
+            <span style={{position:"absolute",right:"15%",top:"30%",fontSize:20,animation:"sparkleFloat 2.2s .25s ease-in-out infinite"}}>✨</span>
+            <span style={{position:"absolute",left:"23%",bottom:"18%",fontSize:18,animation:"sparkleFloat 2s .4s ease-in-out infinite"}}>✨</span>
+            <span style={{position:"absolute",right:"24%",bottom:"16%",fontSize:22,animation:"sparkleFloat 2.4s .15s ease-in-out infinite"}}>✨</span>
+          </>;
+          if(christmasGiftStep==="letter")return <>
+            <div style={{fontSize:40,textAlign:"center",marginBottom:8}}>🎄</div>
+            {Sh("Maggie 阿姨送禮物來了！")}
+            <div style={{...bub("#FFF8E8",22),padding:"20px 16px",border:"2px solid rgba(200,70,60,.22)",marginBottom:16,textAlign:"center"}}>
+              <div style={{fontSize:13,fontWeight:800,color:C.brown,lineHeight:1.9}}>
+                聖誕快樂！<br/>因為阿姨家裡有些事情耽擱了，<br/>但我沒有忘記你！<br/>阿姨來送禮物給你了 ❤️
+              </div>
+            </div>
+            <button className="btn" onClick={()=>setChristmasGiftStep("box")}
+              style={{...bub(C.orange,999),width:"100%",padding:"13px 0",fontSize:15,fontWeight:900,color:"#fff",border:"none"}}>
+              查看禮物
+            </button>
+          </>;
+          if(christmasGiftStep==="box")return <>
+            <div style={{position:"relative",height:230,marginBottom:10,display:"flex",alignItems:"center",justifyContent:"center"}}>
+              {sparkles}
+              <div style={{position:"relative",width:150,height:135,animation:"giftBounce 1.6s ease-in-out infinite"}}>
+                <div style={{position:"absolute",left:13,right:13,top:22,height:34,borderRadius:"18px 18px 10px 10px",
+                  background:"linear-gradient(180deg,#D9534A,#B93A35)",border:"4px solid rgba(116,75,35,.22)",animation:"giftLid 1.6s ease-in-out infinite"}}/>
+                <div style={{position:"absolute",left:22,right:22,bottom:0,height:90,borderRadius:"16px 16px 22px 22px",
+                  background:"linear-gradient(180deg,#E2675C,#C0392B)",border:"4px solid rgba(116,75,35,.25)",boxShadow:"0 12px 0 rgba(116,75,35,.12)"}}/>
+                <div style={{position:"absolute",left:"50%",top:18,bottom:2,width:22,transform:"translateX(-50%)",borderRadius:999,
+                  background:"linear-gradient(180deg,#8CC084,#4F8A4C)",boxShadow:"inset 0 2px 0 rgba(255,255,255,.45)"}}/>
+                <div style={{position:"absolute",left:12,right:12,top:57,height:20,borderRadius:999,
+                  background:"linear-gradient(90deg,#8CC084,#4F8A4C,#8CC084)"}}/>
+                <div style={{position:"absolute",left:"50%",top:0,transform:"translateX(-50%)",fontSize:42}}>🎀</div>
+              </div>
+            </div>
+            {Sh("準備好了嗎？")}
+            <div style={{fontSize:13,fontWeight:800,color:C.soft,lineHeight:1.8,textAlign:"center",marginBottom:16}}>
+              裡面會是什麼呢？
+            </div>
+            <button className="btn" onClick={()=>{claimChristmasGift();setChristmasGiftStep("reveal");}}
+              style={{...bub(C.orange,999),width:"100%",padding:"13px 0",fontSize:15,fontWeight:900,color:"#fff",border:"none"}}>
+              打開禮物
+            </button>
+          </>;
+          return <>
+            <div style={{position:"relative",marginBottom:14}}>
+              {sparkles}
+              <div style={{...bub("linear-gradient(180deg,#FFF9E8,#E6F2DF)",24),padding:"14px",border:"none",textAlign:"center",boxShadow:"0 10px 24px rgba(116,75,35,.10)"}}>
+                <img src={assetSrc(art)} onError={handleImgError} alt={outfit.label} draggable={false}
+                  style={{height:230,maxWidth:"86%",objectFit:"contain"}}/>
+                <div style={{fontSize:16,fontWeight:900,color:C.brown,marginTop:8}}>{outfit.label}</div>
+              </div>
+            </div>
+            <div style={{fontSize:13,fontWeight:800,color:C.soft,lineHeight:1.8,textAlign:"center",marginBottom:14}}>
+              已經放進你的衣櫃囉！
+            </div>
+            <button className="btn" onClick={()=>{if(equipped.outfit!==outfit.id)equip(outfit);setModal(null);}}
+              style={{...bub(C.orange,999),width:"100%",padding:"13px 0",fontSize:15,fontWeight:900,color:"#fff",border:"none",marginBottom:8}}>
+              ✨ 現在穿上
+            </button>
+            <button className="btn" onClick={()=>setModal(null)}
+              style={{...bub(C.light,999),width:"100%",padding:"11px 0",fontSize:13,fontWeight:900,color:C.soft,border:"none"}}>
+              之後再穿
+            </button>
+          </>;
+        })()}
+      </Overlay>}
+
+      {modal==="newYearGift"&&<Overlay onClose={closeNewYearGift}>
+        {(()=>{
+          const petName=(profile&&profile.petName)||"小寵物";
+          const picked=NEW_YEAR_PROMISES.find(n=>n.id===(profile&&profile.newYearPromise2027));
+          const sparkles=<>
+            <span style={{position:"absolute",left:"12%",top:"22%",fontSize:24,animation:"sparkleFloat 1.8s ease-in-out infinite"}}>✨</span>
+            <span style={{position:"absolute",right:"15%",top:"30%",fontSize:20,animation:"sparkleFloat 2.2s .25s ease-in-out infinite"}}>✨</span>
+            <span style={{position:"absolute",left:"23%",bottom:"18%",fontSize:18,animation:"sparkleFloat 2s .4s ease-in-out infinite"}}>✨</span>
+            <span style={{position:"absolute",right:"24%",bottom:"16%",fontSize:22,animation:"sparkleFloat 2.4s .15s ease-in-out infinite"}}>✨</span>
+          </>;
+          if(newYearGiftStep==="letter")return <>
+            <div style={{fontSize:40,textAlign:"center",marginBottom:8}}>🎆</div>
+            {Sh("Maggie 阿姨來信")}
+            <div style={{...bub("#FFF8E8",22),padding:"20px 16px",border:"2px solid rgba(245,166,35,.22)",marginBottom:16,textAlign:"center"}}>
+              <div style={{fontSize:13,fontWeight:800,color:C.brown,lineHeight:1.9}}>
+                新年快樂！<br/>2027 年，也請和{petName}<br/>一起長大喔 ❤️
+              </div>
+            </div>
+            <button className="btn" onClick={()=>{claimNewYearGift();setNewYearGiftStep("reveal");}}
+              style={{...bub(C.orange,999),width:"100%",padding:"13px 0",fontSize:15,fontWeight:900,color:"#fff",border:"none"}}>
+              打開禮物
+            </button>
+          </>;
+          if(newYearGiftStep==="reveal")return <>
+            <div style={{position:"relative",marginBottom:14}}>
+              {sparkles}
+              <div style={{...bub("linear-gradient(180deg,#FFF9E8,#FFF0C4)",24),padding:"62px 14px 12px",border:"none",textAlign:"center",boxShadow:"0 10px 24px rgba(116,75,35,.10)"}}>
+                <PetImg petType={petType} mood={4} size={1} hat={NEW_YEAR_HAT_ID} growthStage={currentGrowth.stage}/>
+                <div style={{fontSize:16,fontWeight:900,color:C.brown,marginTop:8}}>🎉 2027 星星派對帽</div>
+              </div>
+            </div>
+            <div style={{fontSize:13,fontWeight:800,color:C.soft,lineHeight:1.8,textAlign:"center",marginBottom:14}}>
+              {petName}戴上新帽子囉！
+            </div>
+            <button className="btn" onClick={()=>setNewYearGiftStep("choose")}
+              style={{...bub(C.orange,999),width:"100%",padding:"13px 0",fontSize:15,fontWeight:900,color:"#fff",border:"none"}}>
+              好可愛！
+            </button>
+          </>;
+          if(newYearGiftStep==="choose")return <>
+            {Sh("今年想和"+petName+"練習什麼？")}
+            <div style={{fontSize:12,fontWeight:800,color:C.soft,textAlign:"center",marginBottom:12}}>選一個，掛在房間牆上</div>
+            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:12}}>
+              {NEW_YEAR_PROMISES.map(n=><button key={n.id} data-new-year-promise={n.id} className="btn" onClick={()=>chooseNewYearPromise(n.id)}
+                style={{...bub(picked&&picked.id===n.id?C.yellow:C.light,20),padding:"16px 6px",textAlign:"center",border:"2px solid rgba(116,75,35,.10)"}}>
+                <div style={{fontSize:36,marginBottom:4}}>{n.icon}</div>
+                <div style={{fontSize:14,fontWeight:900,color:C.brown}}>{n.label}</div>
+              </button>)}
+            </div>
+            <button className="btn" onClick={()=>setModal(null)}
+              style={{...bub(C.card,999),width:"100%",padding:"12px 0",fontSize:13,fontWeight:900,color:C.soft,border:"none"}}>
+              {picked?"不用換":"先不選"}
+            </button>
+          </>;
+          return <>
+            <div style={{fontSize:56,textAlign:"center",marginBottom:6}}>{picked&&picked.icon}</div>
+            {Sh("2027 一起"+(picked?picked.label:""))}
+            <div style={{fontSize:13,fontWeight:800,color:C.soft,lineHeight:1.8,textAlign:"center",marginBottom:16}}>
+              卡片掛在房間牆上囉！<br/>想換的時候，點一下卡片就可以。
+            </div>
+            <button className="btn" onClick={()=>{setModal(null);setTab("room");}}
+              style={{...bub(C.orange,999),width:"100%",padding:"13px 0",fontSize:15,fontWeight:900,color:"#fff",border:"none"}}>
+              去房間看看
+            </button>
+          </>;
+        })()}
+      </Overlay>}
+
       {modal==="forestBalloonGift"&&<Overlay onClose={closeForestBalloonGift}>
         {(()=>{
           const sparkles=<>
@@ -7113,7 +7360,7 @@ Maggie 阿姨才有勇氣，
         cloudSaveState={cloudSaveState} runCloudInitialCheck={runCloudInitialCheck} runManualCloudBackup={runManualCloudBackup}
         runCloudRestore={runCloudRestore} resolveCloudConflict={resolveCloudConflict}
         prepareCloudBackup={prepareCloudBackup} selectCloudBackupCandidate={selectCloudBackupCandidate} confirmCloudBackupCandidate={confirmCloudBackupCandidate}
-        onClose={()=>{setParentInitialTab("tasks");setModal(null);}}/>}
+        onClose={()=>{setParentInitialTab("tasks");setModal(parentReturnModalRef.current);parentReturnModalRef.current=null;}}/>}
 
       {modal==="wishHouse"&&<Overlay onClose={()=>setModal(null)} wide closeButtonSize={44} contentStyle={{height:isCompact?"86vh":"min(86vh,780px)",maxHeight:isCompact?"86vh":"min(86vh,780px)",overflow:"hidden",padding:"18px 16px 22px",background:"#FFFCF3"}}>
         {(()=>{
@@ -7122,50 +7369,88 @@ Maggie 阿姨才有勇氣，
           const target=Number(wish&&(wish.targetStars||wish.pts)||0);
           const remaining=Math.max(0,target-wishHouseStars);
           const active=wish&&wish.status===WISH_STATUS.ACTIVE;
-          const canDeposit=(!wish||active)&&points>0&&!wishDepositFeedback;
-          const familySlots=Array.from({length:3},(_,i)=>(familyPromises||[]).filter(p=>p.active!==false)[i]||null);
-          const statusText=!wish?"回房間許一個願望吧！":wish.status===WISH_STATUS.WAITING_PARENT_APPROVAL?"等家人設定目標 ⭐":wish.status===WISH_STATUS.CHANGE_REQUESTED?"換願望的想法送出了 💌":wish.status===WISH_STATUS.READY_FOR_PARENT?"告訴爸爸媽媽吧！💌":wish.status===WISH_STATUS.WAITING_FULFILLMENT?"等家人一起實現 💛":active?(remaining>0?"還差 "+remaining+"⭐！":"星星存夠了！✨"):"願望回憶已收好";
+          const achieved=!!wish&&(wish.status===WISH_STATUS.WAITING_FULFILLMENT||wish.status===WISH_STATUS.READY_FOR_PARENT);
+          const waitingFamily=!!wish&&!active&&!achieved;
+          const full=active&&remaining===0;
+          // After a wish is reached, stars can already be saved for the next one.
+          const canDeposit=(!wish||active&&!full||achieved)&&points>0&&!wishDepositFeedback;
+          const familyList=(familyPromises||[]).filter(p=>p.active!==false).slice(0,3),familyCount=familyList.length;
+          const familySlots=Array.from({length:3},(_,i)=>familyList[i]||null);
+          const wishName=wish?(wish.name||wish.label):"";
+          const latest=memories[memories.length-1];
+          const justFulfilled=!wish&&latest&&latest.completedAt&&Date.now()-new Date(latest.completedAt).getTime()<3*86400000;
+          const petLine=wishDepositFeedback?"放進 "+wishDepositFeedback.amount+"⭐！我看到了！"
+            :!wish?(justFulfilled?"實現了！下一個想許什麼？":"你有什麼願望？告訴我！")
+            :wish.status===WISH_STATUS.CHANGE_REQUESTED?"新的想法，問問家人吧！"
+            :waitingFamily?"問問家人，要存幾顆星星？"
+            :achieved?"你做到了！我好開心！"
+            :full?"星星存夠了！":wishHouseStars===0?"我們從第一顆星星開始！":remaining<=target/2?"已經超過一半了！":"又靠近一點點了！";
+          const mainButton={...bub(wishColors.main,999),width:"100%",minHeight:52,padding:"12px",fontSize:17,fontWeight:950,color:wishColors.ink,border:"none"};
+          const quietButton={...bub(C.light,999),width:"100%",padding:"10px",fontSize:13,fontWeight:900,color:C.brown,border:"1px solid #EAD3A5",marginTop:12};
+          const depositPicker=<div data-wish-deposit-selector style={{display:"grid",gridTemplateColumns:"repeat(4,minmax(0,1fr))",gap:8,padding:"12px 0 2px"}}>
+            {wishDepositChoices(active?remaining:0,points).map(v=>{const fills=active&&v===remaining,ok=canDeposit&&points>=v;return <button key={v} className="btn wish-scene-button" disabled={!ok} onClick={()=>depositWishStars(active?wish:null,v)} style={{...bub(fills?wishColors.main:C.yellow,18),padding:"8px 4px",fontSize:16,fontWeight:950,color:fills?wishColors.ink:C.brown,border:"none",opacity:ok?1:.45}}>{fills&&<span style={{display:"block",fontSize:11}}>剛好存滿</span>}{v}⭐</button>;})}
+          </div>;
           return <div data-wish-house-modal data-wish-house-shop-scale style={{height:"100%",overflowY:"auto",padding:"0 2px 12px",scrollPaddingTop:70,WebkitOverflowScrolling:"touch"}}>
-            <div data-wish-house-sticky-header style={{position:"sticky",top:0,zIndex:4,background:"#FFFCF3",padding:"2px 38px 12px",textAlign:"center"}}>
+            <div data-wish-house-sticky-header style={{position:"sticky",top:0,zIndex:4,background:"#FFFCF3",padding:"2px 46px 12px",textAlign:"center"}}>
               <div style={{fontSize:23,fontWeight:950,color:C.brown}}>🌟 願望屋</div>
-              <div style={{fontSize:12,fontWeight:850,color:C.soft,marginTop:4}}>今天，離願望更近一點！</div>
             </div>
-            <div data-wish-scene style={{position:"relative",borderRadius:26,padding:isCompact?"18px 12px 14px":"24px 24px 18px",background:"radial-gradient(ellipse at 24% 36%,"+wishColors.soft+" 0%,transparent 66%),linear-gradient(180deg,#FFFDF5,#FFFDF5)",border:"1px solid "+wishColors.goldBorder,borderBottom:"7px solid #EAD3A5",marginBottom:18}}>
-              <div style={{display:"grid",gridTemplateColumns:isCompact?"minmax(0,1fr) 116px":"minmax(0,1fr) 210px",gap:isCompact?12:28,alignItems:"center"}}>
-                <div data-wish-house-section="personal" data-wish-status={wish?wish.status:"empty"} style={{minWidth:0,textAlign:"center",padding:"8px 0"}}>
-                  <div style={{fontSize:12,fontWeight:900,color:C.soft,marginBottom:10}}>我的主要願望</div>
-                  <div aria-hidden="true" style={{fontSize:isCompact?48:68,lineHeight:1.2,marginBottom:8}}>{wish?(wish.icon||wish.emoji||"🌟"):"🌟"}</div>
-                  <div style={{fontSize:isCompact?19:25,fontWeight:950,color:C.brown,lineHeight:1.4,overflowWrap:"anywhere"}}>{wish?(wish.name||wish.label):"還沒有願望"}</div>
-                  <div data-wish-status-copy style={{fontSize:13,fontWeight:950,color:active&&remaining===0?"#43783C":C.soft,lineHeight:1.6,marginTop:8}}>{statusText}</div>
-                  {wish&&target>0&&<div data-wish-target-summary style={{fontSize:12,fontWeight:850,color:C.soft,lineHeight:1.6,marginTop:4}}>目標 {target}⭐<br/>願望屋現有 {wishHouseStars}⭐</div>}
-                  {wish&&wish.familyNote&&<div style={{fontSize:12,fontWeight:850,color:C.soft,lineHeight:1.5,marginTop:8,overflowWrap:"anywhere"}}>💛 {wish.familyNote}</div>}
+            <div data-wish-house-section="personal" data-wish-status={wish?wish.status:"empty"} style={{position:"relative",zIndex:0,isolation:"isolate",borderRadius:26,overflow:"hidden",background:"#fff",border:"1px solid "+wishColors.goldBorder,boxShadow:"0 6px 0 #EAD3A5",marginBottom:22}}>
+              <div data-wish-scene style={{position:"relative",height:isCompact?296:350,overflow:"hidden",background:"#F8E3C0 url("+assetSrc(IMG.room_bedroom_sunny)+") center 30% / cover no-repeat"}}>
+                {isNight&&<div aria-hidden="true" style={{position:"absolute",inset:0,background:"linear-gradient(180deg,rgba(38,48,120,.34),rgba(70,60,130,.10) 70%)",mixBlendMode:"multiply"}}/>}
+                <svg aria-hidden="true" viewBox="0 0 360 70" preserveAspectRatio="none" style={{position:"absolute",left:0,top:0,width:"100%",height:56}}><path d="M0 6 Q90 40 180 10 T360 6" fill="none" stroke="#C99257" strokeWidth="2"/></svg>
+                {[[7,14],[19,20],[31,18]].map(([x,y],i)=><span key={i} aria-hidden="true" style={{position:"absolute",left:x+"%",top:y,fontSize:17,transform:"translateX(-50%)",filter:"drop-shadow(0 0 6px rgba(255,214,90,.9))"}}>⭐</span>)}
+                <img aria-hidden="true" alt="" src={assetSrc("assets/furniture/cream_pet_room/cream_paw_round_rug.webp")} onError={handleImgError} draggable={false} style={{position:"absolute",left:isCompact?2:20,bottom:isCompact?-34:-44,width:isCompact?176:230,zIndex:1,pointerEvents:"none"}}/>
+                {achieved&&[[8,16,22],[88,12,24],[30,46,16],[72,52,18],[50,6,16],[94,44,16]].map(([x,y,size],i)=><span key={i} aria-hidden="true" className="wish-twinkle" style={{left:x+"%",top:y+"%",fontSize:size,animationDelay:i*.28+"s",zIndex:4}}>✨</span>)}
+                <div data-wish-frame style={{position:"absolute",top:16,left:isCompact?"33%":"30%",right:isCompact?14:"24%",minHeight:104,boxSizing:"border-box",background:"#FFFDF6",border:"7px solid "+(achieved||full?"#E9B93C":"#C99257"),borderRadius:14,boxShadow:"0 6px 12px rgba(90,55,20,.25), inset 0 0 0 2px rgba(120,75,30,.16)",padding:"8px 10px 10px",textAlign:"center",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center"}}>
+                  <div aria-hidden="true" style={{fontSize:isCompact?(wishName.length>10?30:40):52,lineHeight:1.15,opacity:wish?1:.4}}>{wish?(wish.icon||wish.emoji||"🌟"):"🌟"}</div>
+                  <div style={{fontSize:isCompact?(wishName.length>10?14:17):21,fontWeight:950,color:C.brown,lineHeight:1.3,marginTop:3,overflowWrap:"anywhere"}}>{wish?wishName:"我的願望"}</div>
                 </div>
-                <div data-wish-star-jar style={{textAlign:"center",alignSelf:"center"}}>
-                  <div style={{fontSize:12,fontWeight:900,color:C.soft,marginBottom:10}}>我的星星罐</div>
+                <div data-wish-pet-line style={{position:"absolute",left:14,bottom:isCompact?118:136,maxWidth:"56%",background:"#fff",borderRadius:16,padding:"8px 12px",fontSize:13,fontWeight:900,color:C.brown,lineHeight:1.4,boxShadow:"0 3px 8px rgba(90,55,20,.18)",zIndex:5}}>{petLine}
+                  <span aria-hidden="true" style={{position:"absolute",left:38,bottom:-6,width:13,height:13,background:"#fff",transform:"rotate(45deg)"}}/>
+                </div>
+                <div data-wish-pet className={wishDepositFeedback?"wish-pet-hop":achieved||full?"wish-pet-cheer":""} style={{position:"absolute",left:isCompact?22:52,bottom:12,zIndex:3}}>
+                  <PetView petType={petType} level={lv.lv} hat={equipped.hat} neck={equipped.neck} back={equipped.back} body={equipped.body} floating={null} acc={equipped.acc} growthStage={currentGrowth.stage}
+                    hunger={80} mood={4} isNight={false} sleeping={false} size={isCompact?.8:.98}/>
+                </div>
+                <div data-wish-star-jar style={{position:"absolute",right:isCompact?22:60,bottom:14,textAlign:"center",zIndex:3}}>
                   <div style={{position:"relative",display:"inline-block"}}>
-                    <div className={wishDepositFeedback?"wish-jar-celebrate":""}><StarJar stars={wishHouseStars} size={isCompact?1.18:1.55}/></div>
+                    <div className={wishDepositFeedback?"wish-jar-celebrate":""}><StarJar stars={wishHouseStars} size={isCompact?1.12:1.4}/></div>
                     {wishDepositFeedback&&[0,1,2].map(i=><span key={i} aria-hidden="true" className="wish-star-flight" style={{marginLeft:(i-1)*19,animationDelay:i*.08+"s"}}>⭐</span>)}
+                    <div data-wish-jar-balance style={{position:"absolute",left:"50%",bottom:8,transform:"translateX(-50%)",whiteSpace:"nowrap",background:"#fff",border:"2px solid #E8C840",borderRadius:99,padding:"1px 11px",fontSize:16,fontWeight:950,color:C.brown}}>{wishHouseStars}⭐</div>
                   </div>
-                  <div data-wish-jar-balance style={{fontSize:25,fontWeight:950,color:C.brown,margin:"2px 0 8px"}}>{wishHouseStars} <span style={{fontSize:15}}>⭐</span></div>
-                  <button className="btn wish-scene-button" aria-expanded={wishDepositOpen} onClick={()=>setWishDepositOpen(v=>!v)} disabled={!canDeposit}
-                    style={{...bub(canDeposit?wishColors.main:"#EEE8DA",999),width:"100%",padding:"10px 6px",fontSize:14,fontWeight:950,color:canDeposit?wishColors.ink:C.soft,border:"none"}}>放星星</button>
                 </div>
               </div>
-              <div role="status" aria-live="polite" data-wish-deposit-feedback style={{minHeight:25,textAlign:"center",fontSize:12,fontWeight:900,color:wishDepositFeedback?"#43783C":C.soft,marginTop:10}}>
-                {wishDepositFeedback?"放進 "+wishDepositFeedback.amount+"⭐！":wish&&!active?"等家人確認願望後，再放星星":points<=0?"完成小約定，就能得到星星 ⭐":"你還有 "+points+"⭐ 可以放進來"}
+              <div style={{padding:isCompact?"14px 14px 18px":"18px 24px 22px"}}>
+                {active&&<div data-wish-progress style={{marginBottom:14}}>
+                  <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",gap:8,marginBottom:7}}>
+                    <span data-wish-status-copy style={{fontSize:17,fontWeight:950,color:full?"#43783C":C.brown}}>{full?"星星存夠了！":"還差 "+remaining+"⭐"}</span>
+                    <span data-wish-target-summary style={{fontSize:13,fontWeight:850,color:C.soft}}>目標 {target}⭐</span>
+                  </div>
+                  <div role="progressbar" aria-label="願望進度" aria-valuemin={0} aria-valuemax={target} aria-valuenow={Math.min(target,wishHouseStars)} style={{height:16,borderRadius:99,background:"#F3EBDA",overflow:"hidden"}}>
+                    <div style={{height:"100%",borderRadius:99,background:full?"#7DBB6E":wishColors.main,width:Math.min(100,100*wishHouseStars/Math.max(1,target))+"%",transition:"width .6s ease-out"}}/>
+                  </div>
+                </div>}
+                {!active&&<div data-wish-status-copy style={{fontSize:achieved?19:16,fontWeight:950,color:achieved?"#43783C":C.brown,textAlign:"center",lineHeight:1.5,marginBottom:12}}>
+                  {achieved?"願望達成！":!wish?"許一個想和家人一起做的事":"願望送出了！"}
+                  <div style={{fontSize:13,fontWeight:850,color:C.soft}}>{achieved?(target>0?"你存到了 "+target+"⭐，":"")+"和家人約個時間吧":!wish?"家人會幫你決定要存幾顆星星":wish.status===WISH_STATUS.CHANGE_REQUESTED?"等家人看看你想換的「"+(wish.pendingName||wishName)+"」":"等家人決定要存幾顆星星"}</div>
+                </div>}
+                {wish&&wish.familyNote&&<div data-wish-family-note style={{background:"#FFF6E3",borderRadius:14,padding:"9px 12px",fontSize:13,fontWeight:850,color:C.brown,lineHeight:1.5,marginBottom:12,textAlign:"center",overflowWrap:"anywhere"}}>💛 {wish.familyNote}</div>}
+
+                {!wish&&<button data-wish-main-action="wish" className="btn wish-scene-button" onClick={()=>{playTap();setModal("roomWish");}} style={mainButton}>許一個願望</button>}
+                {(waitingFamily||achieved)&&<button data-wish-main-action="family" className="btn wish-scene-button" onClick={()=>{playTap();openParentWishFromHouse();}} style={mainButton}>請家人來看看</button>}
+                {active&&!full&&points>0&&<button data-wish-main-action="deposit" className="btn wish-scene-button" aria-expanded={wishDepositOpen} disabled={!canDeposit} onClick={()=>setWishDepositOpen(v=>!v)} style={{...mainButton,opacity:canDeposit?1:.6}}>放星星</button>}
+                {active&&!full&&points<=0&&<button data-wish-main-action="tasks" className="btn wish-scene-button" onClick={()=>{playTap();setModal(null);setTab("tasks");}} style={mainButton}>去看今天的小約定</button>}
+                {full&&<button data-wish-main-action="complete" className="btn wish-scene-button" onClick={()=>{if(completePersonalWishFromJar(wish.id))Audio.achieve();}} style={mainButton}>實現這個願望！</button>}
+
+                {active&&!full&&wishDepositOpen&&depositPicker}
+                <div role="status" aria-live="polite" data-wish-deposit-feedback style={{textAlign:"center",fontSize:13,fontWeight:850,color:wishDepositFeedback?"#43783C":C.soft,lineHeight:1.5,marginTop:active?10:0}}>
+                  {wishDepositFeedback?"放進 "+wishDepositFeedback.amount+"⭐！":full?"會用掉 "+target+"⭐，再和家人一起實現":active?(points>0?"你身上有 "+points+"⭐":"完成小約定，就能得到星星"):""}
+                </div>
+                {(!wish||achieved)&&points>0&&<>
+                  <button data-wish-save-ahead className="btn wish-scene-button" aria-expanded={wishDepositOpen} disabled={!canDeposit} onClick={()=>setWishDepositOpen(v=>!v)} style={quietButton}>{achieved?"先為下一個願望存星星":"先放星星進罐子"}（你有 {points}⭐）</button>
+                  {wishDepositOpen&&depositPicker}
+                </>}
               </div>
-              {wishDepositOpen&&<div data-wish-deposit-selector style={{display:"flex",gap:10,justifyContent:"center",padding:"4px 0 10px"}}>
-                {WISH_DEPOSIT_OPTIONS.map(v=><button key={v} className="btn wish-scene-button" disabled={!canDeposit||points<v} onClick={()=>depositWishStars(wish,v)} style={{...bub(C.yellow,999),minWidth:76,padding:"10px 16px",fontSize:15,fontWeight:950,color:C.brown,border:"none",opacity:canDeposit&&points>=v?1:.45}}>{v}⭐</button>)}
-              </div>}
-              {!wish&&<div data-wish-house-empty-state>
-                <button className="btn wish-scene-button" onClick={()=>{playTap();setModal("roomWish");}} style={{...bub(C.light,999),width:"100%",padding:"11px",fontSize:14,fontWeight:950,color:C.brown,border:"1px solid #EAD3A5"}}>回房間許願</button>
-              </div>}
-              {active&&remaining===0&&<div style={{textAlign:"center"}}>
-                <button className="btn wish-scene-button" onClick={()=>completePersonalWishFromJar(wish.id)} style={{...bub(wishColors.main,999),width:"100%",padding:"11px",fontSize:14,fontWeight:950,color:wishColors.ink,border:"none"}}>我完成這個願望了！</button>
-                <div style={{fontSize:12,color:C.soft,fontWeight:850,marginTop:7}}>會用掉 {target}⭐，再等家人一起實現</div>
-              </div>}
-              {wish&&wish.status===WISH_STATUS.READY_FOR_PARENT&&<button className="btn wish-scene-button" onClick={()=>{setParentInitialTab("wish");setModal("parent");}} style={{...bub(wishColors.main,999),width:"100%",padding:"11px",fontSize:14,fontWeight:950,color:wishColors.ink,border:"none"}}>告訴爸爸媽媽！</button>}
-              <div style={{fontSize:11,fontWeight:850,color:C.soft,textAlign:"center",marginTop:12,lineHeight:1.5}}>這罐星星，也可以用在下面的願望</div>
             </div>
             <div data-wish-house-section="family" style={{padding:"14px 12px 16px",marginBottom:12,background:wishColors.family,border:"1px solid "+wishColors.familyBorder,borderRadius:20}}>
               <div style={{fontSize:15,fontWeight:950,color:C.brown,marginBottom:12}}>🏡 我們一起期待的事</div>
@@ -7174,8 +7459,9 @@ Maggie 阿姨才有勇氣，
                   const pending=p&&(familyPromiseRequests||[]).find(r=>r.promiseId===p.id&&r.status!==FAMILY_PROMISE_STATUS.COMPLETED);
                   return p?<button key={p.id} className="btn" aria-pressed={selectedFamilyPromiseId===p.id} onClick={()=>setSelectedFamilyPromiseId(selectedFamilyPromiseId===p.id?"":p.id)} style={{...bub(selectedFamilyPromiseId===p.id?"#DCEFEB":"#fff",18),minHeight:106,padding:"10px 6px",border:"1px solid #EADFCB",color:C.brown}}>
                     <div aria-hidden="true" style={{fontSize:30}}>{p.icon||"🏡"}</div><div style={{fontSize:12,fontWeight:950,marginTop:5,overflowWrap:"anywhere"}}>{p.name}</div>
-                    <div style={{fontSize:11,fontWeight:850,color:C.soft,marginTop:5}}>{pending?"等家人實現 💌":p.costStars+"⭐"}</div>
-                  </button>:<div key={"open"+i} data-family-wish-empty style={{borderRadius:18,minHeight:106,padding:"12px 6px",display:"flex",alignItems:"center",justifyContent:"center",textAlign:"center",fontSize:11,lineHeight:1.5,color:C.soft,border:"1px dashed #DDCFB8"}}>等家人放入願望</div>;
+                    <div style={{fontSize:11,fontWeight:850,color:C.soft,marginTop:5}}>{pending?"等家人實現 💌":wishHouseStars>=Number(p.costStars||0)?"星星夠了 "+p.costStars+"⭐":p.costStars+"⭐"}</div>
+                    {!pending&&<div aria-hidden="true" style={{height:7,borderRadius:99,background:"#EEE6D6",overflow:"hidden",marginTop:6}}><div style={{height:"100%",borderRadius:99,width:Math.min(100,100*wishHouseStars/Math.max(1,Number(p.costStars||0)))+"%",background:wishColors.main}}/></div>}
+                  </button>:i===familyCount?<div key={"open"+i} data-family-wish-empty style={{gridColumn:familyCount===0?"1 / -1":"auto",borderRadius:18,minHeight:familyCount===0?54:106,padding:"10px 8px",display:"flex",alignItems:"center",justifyContent:"center",textAlign:"center",fontSize:12,fontWeight:850,lineHeight:1.5,color:C.soft,border:"1px dashed #DDCFB8"}}>{familyCount===0?"想和家人一起做什麼？請家人放一個進來":"還可以再放"}</div>:null;
                 })}
               </div>
               {selectedFamilyPromiseId&&(()=>{
@@ -7186,6 +7472,7 @@ Maggie 阿姨才有勇氣，
                   <div style={{fontSize:17,fontWeight:950,color:C.brown,overflowWrap:"anywhere"}}>{p.icon||"🏡"} {p.name}</div>
                   {p.familyNote&&<div style={{fontSize:12,fontWeight:850,color:C.soft,marginTop:7,lineHeight:1.5,overflowWrap:"anywhere"}}>💛 {p.familyNote}</div>}
                   <div style={{fontSize:13,fontWeight:900,color:C.brown,marginTop:9}}>{pending?(pending.status===FAMILY_PROMISE_STATUS.REQUESTED?"已告訴家人，等家人確認 💌":"等家人一起實現 💛"):enough?"會用掉罐裡的 "+p.costStars+"⭐":"還差 "+Math.max(0,p.costStars-wishHouseStars)+"⭐"}</div>
+                  {!pending&&enough&&active&&<div data-family-wish-tradeoff style={{fontSize:12,fontWeight:850,color:C.soft,marginTop:5,lineHeight:1.5}}>用了之後，「{wish.name||wish.label}」還差 {Math.max(0,target-(wishHouseStars-Number(p.costStars||0)))}⭐</div>}
                   <div style={{display:"flex",gap:8,marginTop:12}}>
                     <button className="btn wish-scene-button" onClick={()=>setSelectedFamilyPromiseId("")} style={{...bub(C.card,999),flex:1,padding:"10px 6px",fontSize:12,fontWeight:950,color:C.soft,border:"none"}}>{pending?"知道了":"再想一下"}</button>
                     {!pending&&<button className="btn wish-scene-button" disabled={!enough} onClick={()=>{const result=selectFamilyPromise(p.id);if(result.ok)setSelectedFamilyPromiseId("");}} style={{...bub(enough?wishColors.main:"#EEE8DA",999),flex:2,padding:"10px 6px",fontSize:12,fontWeight:950,color:enough?wishColors.ink:C.soft,border:"none"}}>用願望屋星星完成</button>}
@@ -7194,8 +7481,14 @@ Maggie 阿姨才有勇氣，
               })()}
             </div>
             <div data-wish-house-section="completed" style={{padding:"12px",background:wishColors.memories,borderRadius:18,border:"1px solid #E3D9F0"}}>
-              <div style={{fontSize:14,fontWeight:950,color:C.brown,marginBottom:9}}>📖 完成的願望</div>
-              {memories.length===0?<div style={{fontSize:12,fontWeight:850,color:C.soft}}>完成後會收在這裡。</div>:memories.slice(-4).reverse().map(m=><div key={m.id} style={{display:"flex",gap:9,alignItems:"center",fontSize:12,fontWeight:900,color:C.brown,marginBottom:8}}><span style={{fontSize:22}}>{m.icon||"🌟"}</span><span style={{flex:1,overflowWrap:"anywhere"}}>{m.name}</span><span style={{fontSize:11,color:C.soft}}>{m.completedAt?new Date(m.completedAt).toLocaleDateString("zh-TW"):""}</span></div>)}
+              <div style={{fontSize:15,fontWeight:950,color:C.brown,marginBottom:10}}>📖 實現的願望{memories.length>0?"（"+memories.length+"）":""}</div>
+              {memories.length===0?<div style={{fontSize:12,fontWeight:850,color:C.soft}}>第一個實現的願望，會掛在這裡。</div>:<div data-wish-memory-wall style={{display:"grid",gridTemplateColumns:"repeat("+(isCompact?3:4)+",minmax(0,1fr))",gap:10}}>
+                {memories.slice().reverse().map((m,i)=><div key={m.id} style={{background:"#fff",borderRadius:8,padding:"7px 6px 9px",textAlign:"center",boxShadow:"0 3px 8px rgba(90,60,120,.14)",transform:"rotate("+[-1.5,1,-.5,1.5][i%4]+"deg)"}}>
+                  <div aria-hidden="true" style={{fontSize:30,lineHeight:"50px",borderRadius:5,background:"linear-gradient(#FFF6D8,#FFE9C9)"}}>{m.icon||"🌟"}</div>
+                  <div style={{fontSize:12,fontWeight:900,color:C.brown,lineHeight:1.35,marginTop:6,overflowWrap:"anywhere"}}>{m.name}</div>
+                  {m.completedAt&&<div style={{fontSize:11,fontWeight:800,color:C.soft,marginTop:3}}>{new Date(m.completedAt).toLocaleDateString("zh-TW")}</div>}
+                </div>)}
+              </div>}
             </div>
           </div>;
         })()}
@@ -7225,9 +7518,18 @@ Maggie 阿姨才有勇氣，
               </div>
             </div>
           </div>}
-          <div style={{...bub(C.card,18),padding:"13px",border:"none",marginBottom:12}}>
+          {wish&&(wish.status===WISH_STATUS.WAITING_FULFILLMENT||wish.status===WISH_STATUS.READY_FOR_PARENT)
+          ?<div data-room-wish-locked style={{...bub(C.light,18),padding:"14px 13px",border:"none",marginBottom:12,textAlign:"center",fontSize:13,fontWeight:900,color:C.brown,lineHeight:1.6}}>
+            這個願望的星星已經存夠了！<br/>和家人一起實現後，就能許下一個。
+          </div>
+          :<div style={{...bub(C.card,18),padding:"13px",border:"none",marginBottom:12}}>
             <div style={{fontSize:13,fontWeight:950,color:C.brown,marginBottom:10}}>
-              {wish?"想換一個願望":"我想許願！"}
+              {wish?"想換一個願望":"點一個，或自己寫"}
+            </div>
+            <div data-wish-ideas style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginBottom:14}}>
+              {WISH_IDEAS.map(([icon,label])=>{const on=nWLabel===label;return <button key={label} className="btn" aria-pressed={on} onClick={()=>{setNWLabel(label);setNWEmoji(icon);}}
+                style={{...bub(on?C.yellow:C.light,16),minHeight:48,padding:"6px 10px",display:"flex",alignItems:"center",gap:8,textAlign:"left",fontSize:12,lineHeight:1.35,fontWeight:900,color:C.brown,border:"2px solid "+(on?C.orange:"transparent")}}>
+                <span aria-hidden="true" style={{fontSize:22}}>{icon}</span>{label}</button>;})}
             </div>
             <div style={{display:"flex",gap:8,marginBottom:10}}>
               <input value={nWEmoji} onChange={e=>setNWEmoji(e.target.value)} maxLength={2}
@@ -7237,18 +7539,18 @@ Maggie 阿姨才有勇氣，
             </div>
             <div style={{display:"flex",gap:6,flexWrap:"wrap",marginBottom:12}}>
               {WISH_ICONS.map(icon=><button key={icon} className="btn" onClick={()=>setNWEmoji(icon)}
-                style={{...bub(nWEmoji===icon?C.yellow:C.light,999),width:34,height:34,fontSize:16,border:"none"}}>{icon}</button>)}
+                aria-label={"圖案 "+icon} style={{...bub(nWEmoji===icon?C.yellow:C.light,999),width:44,height:44,padding:0,fontSize:21,border:"none"}}>{icon}</button>)}
             </div>
-            <button className="btn" onClick={()=>{
+            <button className="btn" disabled={!nWLabel.trim()} onClick={()=>{
               const label=nWLabel.trim();
               if(!label)return;
               if(wish)requestChangePersonalWish(wish.id,label,nWEmoji);
               else createPersonalWish(label,nWEmoji);
               setNWLabel("");setNWEmoji("🌟");setModal("wishHouse");
-            }} style={{...bub(C.orange,999),width:"100%",padding:"11px 0",fontSize:13,fontWeight:950,color:"#fff",border:"none"}}>
+            }} style={{...bub(nWLabel.trim()?C.orange:"#EEE8DA",999),width:"100%",minHeight:48,padding:"11px 0",fontSize:15,fontWeight:950,color:nWLabel.trim()?"#fff":C.soft,border:"none"}}>
               {wish?"送出換願望想法":"送出願望"}
             </button>
-          </div>
+          </div>}
           <button className="btn" onClick={()=>setModal("wishHouse")}
             style={{...bub(C.light,999),width:"100%",padding:"11px 0",fontSize:12,fontWeight:950,color:C.soft,border:"none"}}>
             去願望屋看進度
@@ -7803,7 +8105,7 @@ Maggie 阿姨才有勇氣，
       </Overlay>}
 
       {modal==="petAccessoryInfo"&&<Overlay onClose={()=>setModal(null)}>
-        {(()=>{const accessoryIds=["summer_straw_hat","flower_crown","blue_bow_collar","red_bow_collar","founder_crown",FOREST_BALLOON_ID];
+        {(()=>{const accessoryIds=["summer_straw_hat","flower_crown","blue_bow_collar","red_bow_collar","founder_crown",NEW_YEAR_HAT_ID,FOREST_BALLOON_ID];
           const items=getOwnedCollection(OUTFITS.filter(o=>accessoryIds.includes(o.id)),owned);
           const selectedItem=items.find(o=>equipped[o.slot||o.anchorSlot||"hat"]===o.id)||items[0];
           const selectedSlot=selectedItem&&(selectedItem.slot||selectedItem.anchorSlot||"hat");
@@ -8839,6 +9141,17 @@ Maggie 阿姨才有勇氣，
               <div style={{position:"absolute",left:"50%",top:0,bottom:0,width:3,background:"#E4B86E"}}/>
               <div style={{position:"absolute",top:"50%",left:0,right:0,height:3,background:"#E4B86E"}}/>
             </div>
+
+            {(()=>{const promise=NEW_YEAR_PROMISES.find(n=>n.id===profile.newYearPromise2027);
+              if(!promise)return null;
+              return <button className="btn" data-new-year-card={promise.id} aria-label={"2027 小約定："+promise.label} disabled={roomEdit}
+                onClick={e=>{e.stopPropagation();setNewYearGiftStep("choose");setModal("newYearGift");}}
+                style={{position:"absolute",left:"50%",top:"19%",transform:"translateX(-50%) rotate(-2deg)",zIndex:3,minWidth:64,minHeight:60,padding:"5px 7px 6px",
+                  borderRadius:10,background:"#FFFDF4",border:"2px solid #E7C173",boxShadow:"0 3px 5px rgba(116,75,35,.18)",textAlign:"center"}}>
+                <span style={{display:"block",fontSize:9,fontWeight:900,color:"#B27A1E"}}>⭐ 2027</span>
+                <span style={{display:"block",fontSize:20,lineHeight:1.2}}>{promise.icon}</span>
+                <span style={{display:"block",fontSize:10,fontWeight:900,color:C.brown,whiteSpace:"nowrap"}}>{promise.label}</span>
+              </button>;})()}
 
             {/* Wall 4, rugs 5, large furniture 7, small decor 8, owner 9, pet 10.
                 Existing slots still control ownership/replacement; visual kind controls layering. */}

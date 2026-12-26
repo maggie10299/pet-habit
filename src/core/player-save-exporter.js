@@ -1,6 +1,9 @@
 (function(global){
   const ns=global.PetHabitPlatform=global.PetHabitPlatform||{};
   const FAMILY_KEY="petHabitFamily_v1";
+  // Unlocks the school scene; shared by every child on the device.
+  const FAMILY_PROGRESS_KEYS=["petHabitGift_schoolScene_20260701_claimed","petHabitGift_schoolScene_20260701_ceremonySeen"];
+  const GRANT_KEEP_DAYS=3;
   const EXCLUDED_KEY_RE=[
     /^sb-.*-auth-token$/,
     /^supabase\./,
@@ -232,6 +235,17 @@
       const found=candidates.find(c=>c.candidateId===candidateId);
       return found?ns.ok(found):ns.err("local_candidate_not_found","找不到指定的遊戲進度",false,{candidate_count:candidates.length});
     }
+    // Adventure keys travel with their daily grant markers, otherwise a restored
+    // device would hand out the same day's keys twice. Old markers are left out.
+    listAdventureKeys(owner){
+      const cutoff=Date.now()-GRANT_KEEP_DAYS*86400000;
+      return this.listStorageKeys().filter(k=>{
+        if(k==="petHabitAdventureKeys_"+owner||k==="petHabitForestMiniGames_"+owner)return true;
+        if(!k.startsWith("petHabitAdventureKeyGrant_")||!k.includes(":"+owner+":"))return false;
+        const day=Date.parse(k.slice(-10));
+        return !Number.isFinite(day)||day>=cutoff;
+      });
+    }
     exportCandidateSave(candidate,familyId){
       if(!candidate||!candidate.players||!candidate.players.length)return ns.err("no_local_data","沒有可備份的遊戲進度",false);
       const localStorageData={};
@@ -242,10 +256,17 @@
         // Room sidecars belong to the selected child, never to the first/active
         // child summary. Keep the existing keys verbatim for restore/import.
         const suffix=p.storageKey==="habitKingdom"?"":"_"+p.player.id;
-        ["roomDecorPos_hk","roomOwnerPos_hk"].forEach(base=>{
+        ["roomDecorPos_hk","roomOwnerPos_hk","lastLogin_hk","lastStreak_hk","allDoneCelebrate_hk"].forEach(base=>{
           const key=base+suffix,raw=this.readRaw(key);
           if(raw!=null)localStorageData[key]=raw;
         });
+        this.listAdventureKeys(p.storageKey==="habitKingdom"?"solo":p.player.id).forEach(key=>{
+          localStorageData[key]=this.readRaw(key);
+        });
+      });
+      FAMILY_PROGRESS_KEYS.forEach(k=>{
+        const raw=this.readRaw(k);
+        if(raw!=null)localStorageData[k]=raw;
       });
       candidate.storageKeys.forEach(k=>{
         if(k===FAMILY_KEY||Object.prototype.hasOwnProperty.call(localStorageData,k))return;
@@ -406,6 +427,17 @@
       const clone=JSON.parse(JSON.stringify(save||{}));
       delete clone.checksum;
       return sha256Like(stableStringify(clone));
+    }
+    // Real progress only: ignores export time, device and the pet stats that
+    // drift by themselves while the game is open.
+    calculateContentChecksum(save){
+      const data={...(save&&save.localStorage||{})};
+      Object.keys(data).forEach(k=>{
+        if(!k.startsWith("habitKingdom"))return;
+        const {petMood,hunger,poops,...progress}=safeParse(data[k],null)||{};
+        data[k]=progress;
+      });
+      return sha256Like(stableStringify(data));
     }
     summarize(save){
       const players=Array.isArray(save&&save.players)?save.players:[];
