@@ -131,16 +131,16 @@ input,textarea{font-family:'Nunito',sans-serif;outline:none;border:none;backgrou
 <script src="maggie-analytics.js"></script>
 <script>
 const PRODUCT="pet_habit";
-const VERSION="v1.3.3";
-window.MaggieAnalytics&&window.MaggieAnalytics.init({product:PRODUCT,version:VERSION,build:"production-20261226"});
+const VERSION="v1.3.4";
+window.MaggieAnalytics&&window.MaggieAnalytics.init({product:PRODUCT,version:VERSION,build:"production-20261226b"});
 </script>
 <script>
 // Production public client configuration. Authorization remains enforced by Supabase Auth and RLS.
 window.SUPABASE_URL="https://qzhgbzicnhztortqtnuw.supabase.co";
 window.SUPABASE_PUBLISHABLE_KEY="sb_publishable_bLyjC-mv1CXtP4xbvUfg2Q_x7FEET3H";
 window.APP_ENV="production";
-window.APP_VERSION="v1.3.3";
-window.APP_BUILD_ID="production-20261226";
+window.APP_VERSION="v1.3.4";
+window.APP_BUILD_ID="production-20261226b";
 window.FEATURE_CLOUD_SAVE=true;
 window.FEATURE_GOOGLE_LOGIN=true;
 window.FEATURE_ADVENTURE=true;
@@ -183,7 +183,7 @@ if("serviceWorker" in navigator){
 
 <script type="text/babel">
 const {useState,useEffect,useRef,useCallback,useMemo}=React;
-const APP_VERSION="v1.3.3";
+const APP_VERSION="v1.3.4";
 const APP_SCHEMA_VERSION=2;
 const SAVE_PROTECTION_VERSION=1;
 const SAVE_SNAPSHOT_PREFIX="petHabitSafeSnapshot_";
@@ -1803,13 +1803,12 @@ function FoodEffectInfo({item,center=false}){
   </div>;
 }
 
-function PetStatusPanel({petMood,hunger,growth,isTablet=false}){
+// 成長列先不顯示（三個階段的外觀差異太小），成長資料照常累積和保存。
+function PetStatusPanel({petMood,hunger,isTablet=false}){
   const bars=[
     {l:"❤️ 心情",v:petMood,c:petMood>60?"linear-gradient(90deg,#FF8FA8,#FFC2D2)":petMood>30?"linear-gradient(90deg,#FFB15C,#FFD27A)":"linear-gradient(90deg,#FF6F80,#FF9AA8)"},
     {l:"🍎 飽足",v:hunger,c:hunger>50?"linear-gradient(90deg,#78D87C,#B9ED8F)":hunger>25?"linear-gradient(90deg,#F2C85B,#DDE982)":"linear-gradient(90deg,#FF8C6A,#FFB07A)"},
   ];
-  const g=growth&&growth.stage?getPetGrowthStage(growth.stage):null;
-  const gp=Math.max(0,Math.min(PET_GROWTH_CONFIG.maxPerStage,Number(growth&&growth.points)||0));
   return <div data-pet-status-panel style={{padding:isTablet?"12px 14px":"10px 11px",
     display:"grid",gridTemplateColumns:"1fr 1fr",gap:isTablet?13:10,alignItems:"center",
     borderRadius:24,background:"linear-gradient(180deg,rgba(255,253,245,.82),rgba(255,244,218,.72))",
@@ -1824,15 +1823,6 @@ function PetStatusPanel({petMood,hunger,growth,isTablet=false}){
           boxShadow:"inset 0 4px 0 rgba(255,255,255,.42), inset 0 -3px 0 rgba(80,45,15,.08)"}}/>
       </div>
     </div>)}
-    {g&&<div data-pet-growth-status style={{gridColumn:"1 / -1",display:"grid",gridTemplateColumns:"auto 1fr auto",alignItems:"center",gap:8}}>
-      <span style={{fontSize:isTablet?12:11,fontWeight:950,color:C.brown}}>{g.emoji} {g.label}</span>
-      <div style={{height:isTablet?14:12,borderRadius:999,background:"linear-gradient(90deg,#E1E8F6,#EAE2F4)",overflow:"hidden",
-        border:"2px solid rgba(255,255,255,.78)",boxShadow:"inset 0 1px 0 rgba(80,45,15,.06)"}}>
-        <div style={{width:gp+"%",height:"100%",borderRadius:999,background:"linear-gradient(90deg,#CBEF7A,#F5D76D)",
-          boxShadow:"inset 0 3px 0 rgba(255,255,255,.34)",transition:"width .5s"}}/>
-      </div>
-      <span style={{fontSize:isTablet?11:10,fontWeight:950,color:C.soft}}>{gp} / 100</span>
-    </div>}
   </div>;
 }
 
@@ -8676,9 +8666,9 @@ Maggie 阿姨才有勇氣，
               onPetClick={reactToPetClick}/>
           </WorldSceneFrame>
 
-          <PetStatusPanel petMood={petMood} hunger={hunger} growth={currentGrowth} isTablet={isTablet}/>
+          <PetStatusPanel petMood={petMood} hunger={hunger} isTablet={isTablet}/>
 
-          {!isWeekend&&(neglect.roomMess||neglect.needsBath)&&<button className="btn" onClick={()=>goTab(neglect.roomMess?"room":"park")}
+          {(neglect.roomMess||neglect.needsBath)&&<button className="btn" onClick={()=>goTab("room")}
             style={{...bub(neglect.level>=7?"#FFE1D6":neglect.level>=5?"#FFF0D5":"#FFF6D5",18),padding:"9px 12px",width:"100%",
               display:"flex",alignItems:"center",gap:10,textAlign:"left",border:"none"}}>
             <span style={{fontSize:21}}>{neglect.roomMess?(neglect.level===3?"🍂":"🧹"):"🛁"}</span>
@@ -9003,7 +8993,7 @@ Maggie 阿姨才有勇氣，
               </button>}
           </div>
           <div style={{margin:isTablet?"10px 22px 0":"8px 14px 0"}}>
-            <PetStatusPanel petMood={petMood} hunger={hunger} growth={currentGrowth} isTablet={isTablet}/>
+            <PetStatusPanel petMood={petMood} hunger={hunger} isTablet={isTablet}/>
           </div>
         </div>
       )}
@@ -9132,7 +9122,7 @@ Maggie 阿姨才有勇氣，
               color:"#e05060",whiteSpace:"nowrap",border:"none"}}>{HMSG[0]}</div>}
           </WorldSceneFrame>
           <div style={{margin:isTablet?"10px 22px 0":"8px 14px 0"}}>
-            <PetStatusPanel petMood={petMood} hunger={hunger} growth={currentGrowth} isTablet={isTablet}/>
+            <PetStatusPanel petMood={petMood} hunger={hunger} isTablet={isTablet}/>
           </div>
           <div style={{padding:isTablet?"10px 22px 0":"8px 14px 0",
             display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:8}}>
@@ -9272,19 +9262,25 @@ Maggie 阿姨才有勇氣，
               layoutMode={layoutMode} variant="room" ownerPosition={roomOwnerPos} ownerMoveMs={ownerMoveMs} petLeftOverride={petRoomX+"%"} growthStage={currentGrowth.stage}
               onKidClick={()=>{}}
               onPetClick={reactToPetClick}/>
+            {bathing&&[0,1,2,3].map(i=><div key={i} style={{position:"absolute",left:"calc("+petRoomX+"% + "+(i*24-36)+"px)",bottom:(14+i%2*10)+"%",zIndex:14,
+              pointerEvents:"none",fontSize:isTablet?26:20,animation:"hUp "+(0.9+i*.2)+"s "+(i*.15)+"s infinite"}}>🫧</div>)}
             {poops.map((p,i)=><button key={p.key} className="btn" aria-label="清理便便" style={{position:"absolute",left:(56+i*34),bottom:18,zIndex:15,
               fontSize:22,background:"transparent",border:"none",boxShadow:"none"}} onClick={()=>{setPoops(ps=>ps.filter(x=>x.key!==p.key));setPetMood(m=>Math.min(100,m+10));Audio.clean();toast2("清乾淨了！🧹 +心情","#88cc88");}}>💩</button>)}
             {neglect.roomMess?<button className="btn" onClick={()=>{
               setNeglect(n=>({...n,roomMess:false,cost:0,level:n.needsBath?n.level:0}));Audio.clean();
-              toast2(neglect.needsBath?"房間乾淨了！接著幫寵物洗澡吧 🛁":"房間恢復乾淨了！✨","#88cc88");
-            }} style={{position:"absolute",right:10,bottom:8,zIndex:25,...bub(C.green,999),padding:"7px 11px",
-              fontSize:9,fontWeight:900,color:C.brown,border:"none"}}>
+              toast2(neglect.needsBath?"房間乾淨了！再幫"+profile.petName+"洗個澡吧 🛁":"房間恢復乾淨了！✨","#88cc88");
+            }} style={{position:"absolute",right:10,bottom:8,zIndex:25,...bub(C.green,999),minHeight:44,padding:"7px 15px",
+              fontSize:13,fontWeight:900,color:C.brown,border:"none"}}>
               🧹 一起整理
+            </button>:neglect.needsBath||bathing?<button className="btn" data-room-bath onClick={bathPet} disabled={bathing}
+              style={{position:"absolute",right:10,bottom:8,zIndex:25,...bub(bathing?"#A5D6E8":C.blue,999),minHeight:44,padding:"7px 15px",
+              fontSize:13,fontWeight:900,color:C.brown,border:"none"}}>
+              {bathing?"🫧 洗香香中":"🛁 幫牠洗澡"}
             </button>:<div style={{position:"absolute",right:12,bottom:9,fontSize:8,fontWeight:900,color:"rgba(80,45,15,.55)"}}>可以用下方工具照顧牠 💛</div>}
           </WorldSceneFrame>
 
           <div style={{marginBottom:10}}>
-            <PetStatusPanel petMood={petMood} hunger={hunger} growth={currentGrowth}
+            <PetStatusPanel petMood={petMood} hunger={hunger}
               isTablet={isTablet}/>
           </div>
 
