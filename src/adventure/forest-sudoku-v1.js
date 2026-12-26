@@ -111,7 +111,8 @@
     next.selectedCell=index;
     const duplicates=duplicateGroups(next,index,value);
     const filled=next.givens.every((given,i)=>given!=null||next.entries[i]!=null);
-    const correct=filled&&next.solution.every((value,i)=>getCellValue(next,i)===value);
+    // Some puzzles have more than one valid answer, so check the rules, not the stored solution.
+    const correct=filled&&isValidSolution(next.givens.map((_,i)=>getCellValue(next,i)));
     if(correct){
       next.completed=true;
       next.completedAt=new Date().toISOString();
