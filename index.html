@@ -471,36 +471,14 @@ const DEFAULT_TASKS=[
   {id:3,icon:"🌙",label:"21:30前上床",pts:40},
 ];
 
-const TASK_RECORD_DAYS=8;
-// 孩子前幾天已經打勾、但家長還沒確認的約定。家長按過「取消」的不會再列出來。
-const getLateApprovals=(checked,tasks,weekendTasks,today)=>Object.keys(checked||{}).map(kidKey=>{
-  const m=/^(w?)kid-(.+)-([^-]+)$/.exec(kidKey);
-  if(!m||!checked[kidKey]||m[2]===today)return null;
-  const okKey=(m[1]?"wkok-":"ok-")+m[2]+"-"+m[3];
-  if(okKey in checked)return null;
-  const task=(m[1]?weekendTasks:tasks).find(t=>String(t.id)===m[3]);
-  const time=new Date(m[2]).getTime();
-  return task&&time<Date.now()?{kidKey,okKey,task,time,date:m[2],weekend:!!m[1]}:null;
-}).filter(Boolean).sort((a,b)=>b.time-a.time);
-// 從最近一個全部確認的日子往回數。補確認時，中間缺的那天會接回去。
-const getApprovedStreak=(checked,tasks,savedStreak,savedDay)=>{
-  if(!tasks.length)return null;
-  const dayAt=(back)=>{const d=new Date();d.setDate(d.getDate()-back);return d.toLocaleDateString("zh-TW");};
-  const complete=(day)=>tasks.every(h=>!!checked["ok-"+day+"-"+h.id]);
-  let first=0;
-  while(first<TASK_RECORD_DAYS&&!complete(dayAt(first)))first++;
-  if(first>=TASK_RECORD_DAYS)return null;
-  const day=dayAt(first);
-  const saved=Number(savedStreak)||0;
-  if(savedDay&&new Date(savedDay)>new Date(day))return null;
-  let length=0,streak=0;
-  while(complete(dayAt(first+length))){
-    if(dayAt(first+length)===savedDay)streak=saved+length;
-    length++;
-  }
-  if(dayAt(first+length)===savedDay)streak=saved+length;
-  streak=Math.max(streak,length);
-  return {day,streak,startDay:dayAt(first+streak-1)};
+// 孩子昨天已經打勾、但家長還沒確認的約定。家長按過「取消」的不會再列出來。
+// 只開放隔天補確認：星星和成長照給，但不算進連續天數（Maggie 的規則）。
+const getLateApprovals=(checked,tasks,weekendTasks)=>{
+  const y=new Date();y.setDate(y.getDate()-1);
+  const date=y.toLocaleDateString("zh-TW");
+  const rows=(list,kid,ok,weekend)=>list.map(task=>({kidKey:kid+date+"-"+task.id,okKey:ok+date+"-"+task.id,task,date,weekend}));
+  return [...rows(tasks,"kid-","ok-",false),...rows(weekendTasks,"wkid-","wkok-",true)]
+    .filter(row=>checked[row.kidKey]&&!(row.okKey in checked));
 };
 
 const WEEKEND_TASKS=[
@@ -3413,7 +3391,7 @@ function ParentPanel({profile,checked,setChecked,points,setPoints,setStarLedger,
     <NumPad title="家長登入" subtitle="輸入你設定的數字密碼"
       correctPin={profile.pin} onSuccess={()=>setAuthed(true)} onClose={onClose}/>);
 
-  const lateApprovals=getLateApprovals(checked,tasks,[...WEEKEND_TASKS,...bonusTasks.filter(t=>t.isWeekend&&!t.ok)],today);
+  const lateApprovals=getLateApprovals(checked,tasks,[...WEEKEND_TASKS,...bonusTasks.filter(t=>t.isWeekend&&!t.ok)]);
   const TABS=[
     {k:"tasks",label:"☑ 今日確認"},
     {k:"habits",label:"✏ 寶貝習慣"},
@@ -3479,8 +3457,8 @@ function ParentPanel({profile,checked,setChecked,points,setPoints,setStarLedger,
           <div style={{display:"flex",alignItems:"center",gap:8,margin:"16px 0 9px",padding:"9px 12px",
             ...bub(C.cream,16),border:"none"}}>
             <span style={{fontSize:22}}>🕰️</span>
-            <div><div style={{fontSize:12,fontWeight:900,color:C.brown}}>前幾天還沒確認的約定</div>
-              <div style={{fontSize:9,fontWeight:800,color:C.soft}}>孩子已經打勾了，現在確認，星星一樣會存入</div></div>
+            <div><div style={{fontSize:12,fontWeight:900,color:C.brown}}>昨天還沒確認的約定</div>
+              <div style={{fontSize:9,fontWeight:800,color:C.soft}}>現在確認，星星一樣會存入，但不算進連續天數</div></div>
           </div>
           {lateApprovals.map(({kidKey,okKey,task,date,weekend})=>(
             <div key={kidKey} style={{display:"flex",alignItems:"center",gap:10,
@@ -5786,7 +5764,7 @@ function App({storageKey,playerId,playerName,themeId,switchNoticeName,onSwitchNo
       setPoints(p=>p+5);
       setTimeout(()=>{toast2("每日登入！+5⭐ 可以買蘋果囉🍎","#88cc88");Audio.login();},900);
     }
-    // 清理一週前的任務記錄（留一週，讓家長可以補確認）
+    // 清理3天前的任務記錄
     setChecked(prev=>{
       const cleaned={};
       const now=new Date();
@@ -5799,7 +5777,7 @@ function App({storageKey,playerId,playerName,themeId,switchNoticeName,onSwitchNo
           try{
             const d=new Date(dateStr);
             const diffDays=(now-d)/(1000*60*60*24);
-            if(diffDays<=TASK_RECORD_DAYS)cleaned[key]=prev[key];
+            if(diffDays<=3)cleaned[key]=prev[key];
           }catch(e){cleaned[key]=prev[key];}
         }else{cleaned[key]=prev[key];}
       });
@@ -5852,18 +5830,21 @@ function App({storageKey,playerId,playerName,themeId,switchNoticeName,onSwitchNo
   // streak check
   useEffect(()=>{
     if(!profile)return;
+    const day=new Date().getDay();
+    const today=new Date().toLocaleDateString("zh-TW");
+    const allDone=tasks.every(h=>!!checked["ok-"+today+"-"+h.id]);
+    if(!allDone)return;
     const lastStreakKey=playerStorageKey("lastStreak_hk");
     const lastS=localStorage.getItem(lastStreakKey);
-    const result=getApprovedStreak(checked,tasks,streak,lastS);
-    if(!result||(result.day===lastS&&result.streak<=streak))return;
-    const ns=result.streak;
-    const before=result.day===lastS||ns>streak?streak:0;
-    const reached=(n)=>before<n&&ns>=n;
+    if(lastS===today)return;
+    const yest=new Date();yest.setDate(yest.getDate()-1);
+    const yStr=yest.toLocaleDateString("zh-TW");
+    const ns=lastS===yStr?streak+1:1;
     setStreak(ns);
-    localStorage.setItem(lastStreakKey,result.day);
-    if(reached(3)){toast2("連續3天全部完成！🔥 成就解鎖！","#FF9F3F");unlockAch("a12");}
-    if(reached(7)&&markRewardGranted(playerId,"streak7-"+result.startDay)){setPoints(p=>p+100);toast2("連續7天！🎉 獎勵+100⭐","#FFD700");unlockAch("a12");}
-    if(ns===5&&reached(5)){toast2("連續5天！⭐ 超厲害！","#FF9F3F");}
+    localStorage.setItem(lastStreakKey,today);
+    if(ns===3){toast2("連續3天全部完成！🔥 成就解鎖！","#FF9F3F");unlockAch("a12");}
+    if(ns===7){setPoints(p=>p+100);toast2("連續7天！🎉 獎勵+100⭐","#FFD700");unlockAch("a12");}
+    if(ns===5){toast2("連續5天！⭐ 超厲害！","#FF9F3F");}
     unlockAch("a3");
   },[checked,profile]);
 
