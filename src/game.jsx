@@ -2862,6 +2862,67 @@ function EventApproveControl({eventId,mission,setOfficialEventProgress}){
     </button>
   </div>;
 }
+/* A backup is waiting for a parent: it was never confirmed, or the cloud holds
+   a different copy. Nothing is uploaded until they answer. */
+const cloudNeedsParent=(s)=>!!(s&&s.signedIn&&!s.busy&&(s.confirmationRequired||["cloud_available","conflict","waiting_choice"].includes(s.status)));
+const CLOUD_PROMPT_LATER_KEY="petHabitCloudPromptLaterAt";
+const CLOUD_PROMPT_PAUSE_MS=7*86400000;
+
+/* Shows both copies with the facts that tell them apart, and asks once more
+   before one replaces the other. */
+function CloudCompare({onChoose,disabled}){
+  const [state,setState]=useState({loading:true});
+  const [picked,setPicked]=useState("");
+  const load=()=>{
+    setState({loading:true});
+    const platform=window.PetHabitPlatform;
+    Promise.resolve(platform&&platform.compareCloudSaves?platform.compareCloudSaves():null)
+      .then(res=>setState(res&&res.ok?{data:res.data}:{failed:true})).catch(()=>setState({failed:true}));
+  };
+  useEffect(load,[]);
+  const box={...bub("#FFF9E8",18),padding:"14px 12px",marginBottom:10,border:"1px solid rgba(245,166,35,.22)",color:C.brown};
+  if(state.loading)return <div style={{...box,fontSize:14,fontWeight:900,textAlign:"center"}}>正在讀取兩份進度…</div>;
+  if(state.failed)return <div style={{...box,textAlign:"center"}}>
+    <div style={{fontSize:14,fontWeight:900,lineHeight:1.7,marginBottom:10}}>現在讀不到雲端的進度。<br/>孩子可以繼續玩，請等一下再試。</div>
+    <button className="btn" onClick={load} style={{...bub(C.yellow,999),minHeight:44,padding:"10px 20px",fontSize:14,fontWeight:900,color:C.brown,border:"none"}}>再試一次</button>
+  </div>;
+  const {local,cloud}=state.data;
+  const day=(t)=>t?new Date(t).toLocaleDateString("zh-TW"):"沒有紀錄";
+  const newer=!local||local.lastPlayed===cloud.lastPlayed?"":local.lastPlayed>cloud.lastPlayed?"local":"cloud";
+  const copies=[{id:"local",title:"📱 這台裝置",data:local,pick:"用這台裝置的進度"},{id:"cloud",title:"☁️ 雲端",data:cloud,pick:"用雲端的進度"}].filter(c=>c.data);
+  const chosen=copies.find(c=>c.id===picked),other=copies.find(c=>c.id!==picked);
+  if(chosen)return <div data-cloud-compare-confirm={picked} style={{...box,textAlign:"center"}}>
+    <div style={{fontSize:17,fontWeight:950,marginBottom:8}}>確定{chosen.pick}嗎？</div>
+    <div style={{fontSize:14,fontWeight:850,lineHeight:1.75,marginBottom:12}}>
+      {other?<>{other.id==="local"?"這台裝置":"雲端"}玩到 {day(other.data.lastPlayed)} 的進度會被換掉。</>:<>會把雲端的進度放到這台裝置。</>}
+      {other&&newer===other.id&&<div style={{color:"#C23B3B",fontWeight:950}}>⚠️ 被換掉的是比較新的那一份！</div>}
+    </div>
+    <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
+      <button className="btn" onClick={()=>setPicked("")} style={{...bub("#fff",999),minHeight:48,padding:"10px 6px",fontSize:14,fontWeight:900,color:C.brown,border:"1px solid rgba(116,75,35,.18)"}}>回去再看看</button>
+      <button className="btn" disabled={disabled} onClick={()=>onChoose(picked)} style={{...bub(C.orange,999),minHeight:48,padding:"10px 6px",fontSize:14,fontWeight:900,color:"#fff",border:"none",opacity:disabled?.6:1}}>確定</button>
+    </div>
+  </div>;
+  return <div data-cloud-compare style={box}>
+    <div style={{fontSize:16,fontWeight:950,textAlign:"center",marginBottom:4}}>{local?"有兩份不同的進度":"雲端有一份進度"}</div>
+    <div style={{fontSize:13,fontWeight:850,color:C.soft,textAlign:"center",marginBottom:12}}>{local?"請選要留下哪一份":"可以放到這台裝置繼續玩"}</div>
+    <div style={{display:"grid",gridTemplateColumns:local?"1fr 1fr":"1fr",gap:8}}>
+      {copies.map(c=><div key={c.id} data-cloud-copy={c.id} style={{display:"flex",flexDirection:"column",minWidth:0,background:"#fff",borderRadius:16,padding:"12px 9px",border:"2px solid "+(newer===c.id?C.orange:"rgba(116,75,35,.12)")}}>
+        <div style={{fontSize:14,fontWeight:950,textAlign:"center"}}>{c.title}</div>
+        <div style={{minHeight:22,fontSize:12,fontWeight:950,color:"#B8640A",textAlign:"center"}}>{newer===c.id?"比較新":""}</div>
+        <div style={{fontSize:12,fontWeight:850,color:C.soft,textAlign:"center"}}>最後玩的日子</div>
+        <div style={{fontSize:15,fontWeight:950,textAlign:"center",marginBottom:8}}>{day(c.data.lastPlayed)}</div>
+        <div style={{flex:1}}>
+          {c.data.players.map(p=><div key={p.id} style={{borderTop:"1px dashed rgba(116,75,35,.18)",padding:"7px 0",fontSize:13,fontWeight:850,lineHeight:1.65,overflowWrap:"anywhere"}}>
+            <b>{p.name}</b>和{p.petName}<br/>⭐ {p.stars} 顆<br/>🔥 連續 {p.streak} 天<br/>🎁 {p.items} 樣收藏
+          </div>)}
+        </div>
+        <button className="btn" data-cloud-pick={c.id} disabled={disabled} onClick={()=>setPicked(c.id)}
+          style={{...bub(newer===c.id?C.orange:C.light,999),width:"100%",minHeight:48,padding:"8px 4px",marginTop:8,fontSize:13,fontWeight:950,color:newer===c.id?"#fff":C.brown,border:"none"}}>留下這一份</button>
+      </div>)}
+    </div>
+  </div>;
+}
+
 function ParentPanel({profile,checked,setChecked,points,setPoints,setStarLedger,wishes,setWishes,wishHouseStars,approvePersonalWishTarget,approveWishChange,acknowledgePersonalWish,fulfillPersonalWish,familyPromises,setFamilyPromises,createFamilyPromise,familyPromiseRequests,updateFamilyPromiseRequest,bonusTasks,setBonusTasks,tasks,setTasks,owned,setOwned,backpack,setBackpack,officialEventProgress,setOfficialEventProgress,officialEventsEnabled,setOfficialEventsEnabled,musicOn,setMusicOn,storageKey,playerId,approvalMode,setApprovalMode,onTaskRewarded,isTablet,toast2,onClose,initialTab,googleBinding,authUiState,googleLoadState,googleError,startSupabaseGoogleLogin,googleLogout,cloudSaveState,runCloudInitialCheck,runManualCloudBackup,runCloudRestore,resolveCloudConflict,prepareCloudBackup,selectCloudBackupCandidate,confirmCloudBackupCandidate}){
   const [authed,setAuthed]=useState(false);
   const [ptab,setPtab]=useState(initialTab||"tasks");
@@ -3723,22 +3784,12 @@ function ParentPanel({profile,checked,setChecked,points,setPoints,setStarLedger,
                 <div style={{display:"grid",gridTemplateColumns:"1fr",gap:8,marginBottom:8}}>
                   <button className="btn" onClick={confirmSelectedCloudCandidate}
                     disabled={!canConfirmCloudCandidate}
-                    style={{...bub(C.orange,999),padding:"9px 6px",fontSize:10,fontWeight:900,color:"#fff",border:"none",opacity:canConfirmCloudCandidate?1:0.55}}>確認並開始備份</button>
+                    style={{...bub(C.orange,999),minHeight:48,padding:"11px 6px",fontSize:14,fontWeight:900,color:"#fff",border:"none",opacity:canConfirmCloudCandidate?1:0.55}}>確認並開始備份</button>
                 </div>
               </div>
               :cloudState.status==="cloud_available"||cloudState.status==="waiting_choice"||cloudState.status==="conflict"
               ?<div>
-                <div style={{...bub("#FFF5F5",14),padding:"9px 10px",fontSize:10,fontWeight:900,color:C.brown,lineHeight:1.55,marginBottom:8,border:"1px solid rgba(194,59,59,.16)"}}>
-                  偵測到不同的遊戲進度。<br/>請選擇要保留哪一份：
-                </div>
-                <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginBottom:8}}>
-                <button className="btn" onClick={()=>resolveCloudConflict&&resolveCloudConflict("local")}
-                  disabled={cloudButtonDisabled}
-                  style={{...bub(C.yellow,999),padding:"9px 6px",fontSize:10,fontWeight:900,color:C.brown,border:"none"}}>使用這台裝置的進度</button>
-                <button className="btn" onClick={()=>resolveCloudConflict&&resolveCloudConflict("cloud")}
-                  disabled={cloudButtonDisabled}
-                  style={{...bub(C.light,999),padding:"9px 6px",fontSize:10,fontWeight:900,color:C.brown,border:"none"}}>使用雲端進度</button>
-                </div>
+                <CloudCompare disabled={cloudButtonDisabled} onChoose={choice=>resolveCloudConflict&&resolveCloudConflict(choice)}/>
                 <button className="btn" onClick={()=>resolveCloudConflict&&resolveCloudConflict("later")}
                   disabled={cloudButtonDisabled}
                   style={{...bub("#F7FAFF",999),width:"100%",padding:"8px 6px",fontSize:10,fontWeight:900,color:C.soft,border:"1px solid rgba(139,197,232,.28)",marginBottom:8}}>稍後再決定</button>
@@ -4583,6 +4634,7 @@ function App({storageKey,playerId,playerName,themeId,switchNoticeName,onSwitchNo
       cloudSaveStatus:"local_only"
     };
     localStorage.setItem(googleBindingKey(localSaveId),JSON.stringify(binding));
+    localStorage.removeItem(CLOUD_PROMPT_LATER_KEY);
     setGoogleBinding(binding);
     updateGoogleFamilyMeta({futureGoogleUserId:payload.sub,loginStatus:"google_connected",cloudSaveStatus:"local_only",localSaveId});
     trackSafe("google_login_success",{result:"success"});
@@ -5632,6 +5684,28 @@ function App({storageKey,playerId,playerName,themeId,switchNoticeName,onSwitchNo
     setNewYearGiftStep("letter");
     setModal("newYearGift");
   },[profile,modal,owned,focusEndsAt,neglect.welcomePending]);
+
+  // Backup needs a parent: right after signing in, then at most once a week.
+  // Gifts and letters above come first, so this only fills an empty screen.
+  const cloudWaiting=cloudNeedsParent(cloudSaveState);
+  useEffect(()=>{
+    if(!cloudWaiting||!profile||!profile.gender||modal!=null||focusEndsAt||neglect.welcomePending)return;
+    if(localStorage.getItem(SCHOOL_SCENE_CEREMONY_KEY)!=="true")return;
+    if(Date.now()-Number(localStorage.getItem(CLOUD_PROMPT_LATER_KEY)||0)<CLOUD_PROMPT_PAUSE_MS)return;
+    setModal(m=>m==null?"cloudBackupPrompt":m);
+  },[cloudWaiting,profile,modal,focusEndsAt,neglect.welcomePending]);
+  useEffect(()=>{
+    if(cloudSaveState.status==="synced")setModal(m=>m==="cloudBackupPrompt"?null:m);
+  },[cloudSaveState.status]);
+  const postponeCloudPrompt=()=>{
+    localStorage.setItem(CLOUD_PROMPT_LATER_KEY,String(Date.now()));
+    setModal(null);
+  };
+  const openParentBackup=()=>{
+    localStorage.setItem(CLOUD_PROMPT_LATER_KEY,String(Date.now()));
+    setParentInitialTab("reset");
+    setModal("parent");
+  };
 
   // streak check
   useEffect(()=>{
@@ -6902,6 +6976,27 @@ Maggie 阿姨才有勇氣，
               去看看
             </button>
           </>;
+        })()}
+      </Overlay>}
+
+      {modal==="cloudBackupPrompt"&&<Overlay onClose={postponeCloudPrompt}>
+        {(()=>{
+          const first=cloudSaveState.confirmationMode==="confirm_first_backup"&&(cloudSaveState.localCandidates||[]).length===1;
+          return <div data-cloud-backup-prompt={first?"first":"parent"} style={{textAlign:"center"}}>
+            <div style={{fontSize:44,marginBottom:6}}>☁️</div>
+            {Sh("請爸爸媽媽看一下")}
+            <div style={{...bub("#FFF8E8",22),padding:"18px 16px",border:"2px solid rgba(245,166,35,.22)",marginBottom:16,fontSize:15,fontWeight:850,color:C.brown,lineHeight:1.8}}>
+              {first
+                ?<>已經登入 Google 囉！<br/>要把現在的進度存到雲端嗎？<br/>換手機或平板也找得回來。</>
+                :<>雲端備份還沒有完成，<br/>需要家長選一下要留哪份進度。<br/>現在的進度還好好的。</>}
+            </div>
+            <button className="btn" data-cloud-prompt-main onClick={()=>{if(first){setModal(null);confirmCloudBackupCandidate(cloudSaveState.localCandidates[0].candidateId);}else openParentBackup();}}
+              style={{...bub(C.orange,999),width:"100%",minHeight:52,padding:"13px 0",fontSize:16,fontWeight:900,color:"#fff",border:"none",marginBottom:10}}>
+              {first?"開始備份":"請家長處理"}
+            </button>
+            <button className="btn" onClick={postponeCloudPrompt}
+              style={{...bub(C.card,999),width:"100%",minHeight:44,padding:"11px 0",fontSize:14,fontWeight:900,color:C.soft,border:"none"}}>之後再說</button>
+          </div>;
         })()}
       </Overlay>}
 
@@ -8413,15 +8508,21 @@ Maggie 阿姨才有勇氣，
             🔑 {adventureKeys.length}
           </div>
           <button className="btn" onClick={()=>{playTap();setSoundOpen(o=>!o);}}
-            aria-label="設定"
+            aria-label={cloudWaiting?"設定，雲端備份需要家長處理":"設定"}
             data-top-settings-button
-            style={{...bub("rgba(255,253,245,.82)"),borderRadius:999,padding:isTablet?"8px 12px":"7px 9px",
+            style={{...bub("rgba(255,253,245,.82)"),position:"relative",borderRadius:999,padding:isTablet?"8px 12px":"7px 9px",
               fontSize:isTablet?16:14,fontWeight:900,color:C.brown,border:"2px solid rgba(116,75,35,.10)"}}>
             ⚙️
+            {cloudWaiting&&<span data-cloud-waiting-dot style={{position:"absolute",right:-2,top:-2,width:13,height:13,borderRadius:999,background:"#FF7A8A",border:"2px solid #fff"}}/>}
           </button>
           {soundOpen&&<div data-settings-menu style={{position:"absolute",right:0,top:"calc(100% + 8px)",width:220,
             ...bub("rgba(255,253,245,.97)",22),padding:12,border:"2px solid rgba(116,75,35,.10)",
             boxShadow:"0 12px 28px rgba(80,50,20,.16)"}}>
+            {cloudWaiting&&<button className="btn" data-cloud-waiting-row onClick={()=>{playTap();setSoundOpen(false);openParentBackup();}}
+              style={{...bub("#FFE3E3",18),width:"100%",minHeight:48,padding:"9px 12px",fontSize:12,fontWeight:950,color:C.brown,border:"none",marginBottom:8,
+                display:"flex",justifyContent:"space-between",alignItems:"center",textAlign:"left",lineHeight:1.45}}>
+              <span>☁️ 還沒備份好<br/>請家長看一下</span><span>›</span>
+            </button>}
             {onSwitch&&<button className="btn" onClick={()=>{playTap();saveSnapshot();setSoundOpen(false);onSwitch();}}
               data-settings-switch-player
               style={{...bub(C.light,999),width:"100%",padding:"9px 12px",fontSize:12,fontWeight:950,color:C.brown,border:"none",marginBottom:8,
@@ -9601,7 +9702,7 @@ Maggie 阿姨才有勇氣，
                     {icon:"🏅",label:"成就",tone:"#FFE0EC",screen:"achievements",dot:achievements.length>0},
                     {icon:"👧",label:"小主人",tone:"#DDF4FF",screen:"owner",dot:false},
                     {icon:"🐾",label:"寵物",tone:"#DDF7E5",screen:"pet",dot:false},
-                    {icon:"⚙️",label:"家長設定",tone:"#E8E2FF",screen:"settings",dot:false},
+                    {icon:"⚙️",label:"家長設定",tone:"#E8E2FF",screen:"settings",dot:cloudWaiting},
                     {icon:"❓",label:"教學",tone:"#FFF6D5",screen:"tutorial",dot:false},
                   ].map(a=><button key={a.label} className="btn" onClick={()=>{playTap();setPhoneItemDetail(null);setPhoneAchievementDetail(null);setPhoneScreen(a.screen);}}
                     style={{border:"none",borderRadius:24,background:"rgba(255,255,255,.46)",padding:"12px 8px",

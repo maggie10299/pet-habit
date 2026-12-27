@@ -439,6 +439,17 @@
       });
       return sha256Like(stableStringify(data));
     }
+    // What a parent needs to tell two copies apart.
+    describeSave(save){
+      const data=save&&save.localStorage||{};
+      const players=(Array.isArray(save&&save.players)?save.players:[]).map(p=>{
+        const s=p.save||{},suffix=p.storageKey==="habitKingdom"?"":"_"+p.id;
+        const played=Date.parse(data["lastLogin_hk"+suffix]||"");
+        return {id:p.id,name:playerDisplayName(p,s)||"",petName:petSummary(s).name,stars:Number(s.points||s.stars||0)||0,
+          streak:Number(s.streak||0)||0,items:clothingCount(s),lastPlayed:Number.isFinite(played)?played:0};
+      });
+      return {players,lastPlayed:Math.max(0,...players.map(p=>p.lastPlayed))||Date.parse(save&&save.exportedAt||"")||0};
+    }
     summarize(save){
       const players=Array.isArray(save&&save.players)?save.players:[];
       return {
