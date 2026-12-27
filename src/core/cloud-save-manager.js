@@ -211,7 +211,35 @@
       this.state.selectedCandidateId=candidate.data.candidateId;
       this.state.selectedCandidateFingerprint=candidate.data.fingerprint;
       this.saveState();
-      return this.backupNow("manual_confirmed_first_backup",{confirmed:true,candidate});
+      this.track("cloud_manual_save_started",{source:"first_backup"});
+      const res=await this.backupNow("manual_confirmed_first_backup",{confirmed:true,force:this.replaceCloud===true,candidate});
+      if(res.ok)this.replaceCloud=false;
+      this.track(res.ok?"cloud_manual_save_succeeded":"cloud_manual_save_failed",{source:"first_backup",error_code:res.error&&res.error.code});
+      return res;
+    }
+    // An upload can reach the server while its reply is lost (closed app, bad
+    // connection). Recognise that copy as ours instead of calling it a conflict.
+    adoptUnconfirmedUpload(cloudMeta){
+      const sent=(this.state.unconfirmedUploads||[]).find(u=>u.checksum===(cloudMeta&&cloudMeta.checksum));
+      if(!sent)return;
+      this.state={...this.state,baselineChecksum:sent.checksum,syncedContentChecksum:sent.content,unconfirmedUploads:[]};
+      this.saveState();
+    }
+    needsParent(){
+      return !!this.state.confirmationRequired||
+        [STATUS.CLOUD_AVAILABLE,STATUS.CONFLICT,STATUS.WAITING_CHOICE].includes(this.state.status);
+    }
+    // Both copies side by side, so that the parent can see which one is newer.
+    async compareSaves(){
+      const signed=await this.ensureSignedIn();if(!signed.ok)return signed;
+      const scanned=this.scanLocalCandidates();if(!scanned.ok)return scanned;
+      const list=scanned.data||[];
+      const candidate=this.findBoundCandidate(this.readBinding()||{},list)||list[0];
+      const local=candidate?this.exporter.exportCandidateSave(candidate,""):null;if(local&&!local.ok)return local;
+      const remote=await this.cloud.getCloudSave();if(!remote.ok)return remote;
+      const save=remote.data&&remote.data.save_data;
+      if(!save)return ns.err("cloud_save_missing","雲端沒有存檔",false);
+      return ns.ok({local:local&&this.exporter.describeSave(local.data),cloud:this.exporter.describeSave(save)});
     }
     verifyActiveBinding(){
       const binding=this.readBinding();
@@ -261,6 +289,7 @@
     async initialCheck(){
       return this.runSingleFlight("initialCheck",async()=>{
         this.track("cloud_sync_initial_check_started");
+        this.replaceCloud=false;
         const signed=await this.ensureSignedIn();if(!signed.ok)return signed;
         this.setStatus(STATUS.CHECKING,{lastError:null});
         const candidates=this.scanLocalCandidates();
@@ -289,6 +318,7 @@
           const active=this.verifyActiveBinding();
           if(!active.ok)return active;
           const local=this.exportLocal();if(!local.ok)return local;
+          this.adoptUnconfirmedUpload(cloudMeta);
           // The cloud copy is still the one this device last synced, so nobody
           // else changed it: at most this device has newer progress to upload.
           if(cloudMeta.checksum&&cloudMeta.checksum===this.state.baselineChecksum){
@@ -334,6 +364,8 @@
       if(!this.platform.isOnline()){this.setStatus(STATUS.WAITING_NETWORK);this.track("cloud_save_waiting_for_network",{source:"auto"});return ns.err("offline","等待連線",true);}
       if(this.state.conflict)return ns.err("conflict","等待家長選擇",false);
       if(!this.state.initialCheckDone)return ns.err("initial_check_required","正在確認雲端資料",true);
+      // Not a failure: nothing may be uploaded until a parent has answered.
+      if(this.needsParent())return ns.err("first_backup_confirmation_required","請先確認要保存的遊戲進度",false);
       if(this.verifyActiveBinding().ok&&this.state.baselineChecksum){
         const local=this.exportLocal();
         if(local.ok&&this.exporter.calculateContentChecksum(local.data)===this.state.syncedContentChecksum){
@@ -420,6 +452,7 @@
         if(!remote.ok)return this.failStage("metadata",remote);
         cloudDebug("metadata_ok",{operation:"backup",status:remote.data?"found":"empty"});
         const cloudMeta=remote.data||null;
+        this.adoptUnconfirmedUpload(cloudMeta);
         if(!cloudMeta&&this.state.baselineChecksum&&!opts.confirmed){
           // This device has synced before but this account has no backup, e.g.
           // another Google account signed in. Never upload there unasked.
@@ -444,7 +477,8 @@
           return this.failStage("cloud_snapshot",cloudSnap,{rpc_name:"create_cloud_snapshot",retry_count:this.state.retryCount});
         }
         cloudDebug("snapshot_succeeded",{operation:"backup",source});
-        this.setStatus(STATUS.SAVING,{lastError:null});
+        const content=this.exporter.calculateContentChecksum(local.data);
+        this.setStatus(STATUS.SAVING,{lastError:null,unconfirmedUploads:[{checksum:local.data.checksum,content},...(this.state.unconfirmedUploads||[])].slice(0,3)});
         cloudDebug("upsert_started",{operation:"backup",rpc_name:"upsert_player_save_v1"});
         let uploaded;
         try{uploaded=await this.cloud.upsertCloudSave({saveData:local.data,checksum:local.data.checksum,schemaVersion:local.data.schemaVersion,gameVersion:local.data.gameVersion,deviceId:this.platform.getDeviceId(),expectedSaveVersion:cloudMeta&&cloudMeta.save_version||0});}catch(e){uploaded=ns.err("upsert_cloud_save_exception",String(e&&e.message||e),true);}
@@ -453,7 +487,7 @@
         const meta=uploaded.data&&uploaded.data.metadata||uploaded.data||{};
         this.retryCount=0;
         const changedDuringUpload=(this.state.lastDirtyAt||"")!==dirtyAtExport;
-        this.setStatus(changedDuringUpload?STATUS.DIRTY:STATUS.SYNCED,{dirty:changedDuringUpload,conflict:false,confirmationRequired:false,confirmationMode:"",initialCheckDone:true,metadata:meta,baselineChecksum:local.data.checksum,syncedContentChecksum:this.exporter.calculateContentChecksum(local.data),lastSyncedAt:meta.updated_at||ns.nowIso(),retryCount:0,lastError:null});
+        this.setStatus(changedDuringUpload?STATUS.DIRTY:STATUS.SYNCED,{dirty:changedDuringUpload,conflict:false,confirmationRequired:false,confirmationMode:"",initialCheckDone:true,metadata:meta,baselineChecksum:local.data.checksum,syncedContentChecksum:content,unconfirmedUploads:[],lastSyncedAt:meta.updated_at||ns.nowIso(),retryCount:0,lastError:null});
         if(changedDuringUpload)this.scheduleAutoSave();
         return ns.ok({metadata:meta});
       };
@@ -489,7 +523,7 @@
         const restoredList=this.scanLocalCandidates();
         const restored=restoredList.ok&&restoredList.data.find(c=>sharesPlayer(restoredIds,playerIdsOf(c.family)));
         if(restored)this.bindCandidate(restored,save.family.family_id||save.metadata&&save.metadata.family_id||"");
-        this.setStatus(STATUS.SYNCED,{dirty:false,conflict:false,confirmationRequired:false,confirmationMode:"",initialCheckDone:true,metadata:meta.data,syncedContentChecksum:this.exporter.calculateContentChecksum(save),baselineChecksum:remote.data&&remote.data.checksum||checksum,lastSyncedAt:meta.data.updated_at||ns.nowIso(),lastError:null});
+        this.setStatus(STATUS.SYNCED,{dirty:false,conflict:false,confirmationRequired:false,confirmationMode:"",initialCheckDone:true,metadata:meta.data,syncedContentChecksum:this.exporter.calculateContentChecksum(save),unconfirmedUploads:[],baselineChecksum:remote.data&&remote.data.checksum||checksum,lastSyncedAt:meta.data.updated_at||ns.nowIso(),lastError:null});
         cloudDebug("restore_succeeded",{operation:"restore"});
         this.track("cloud_restore_succeeded");
         return ns.ok(imported.data);
@@ -503,6 +537,8 @@
         const candidate=bound||(list.length===1?list[0]:null);
         if(!candidate){
           if(!list.length)return ns.err("no_local_data","沒有可備份的遊戲進度",false);
+          // The parent chose this device; picking the save must not ask again.
+          this.replaceCloud=true;
           this.setStatus(STATUS.NEEDS_INITIAL_BACKUP,{conflict:false,confirmationRequired:true,confirmationMode:"choose_candidate"});
           return ns.err("multiple_local_candidates","找到多份遊戲進度，請由家長選擇",false,{candidate_count:list.length});
         }

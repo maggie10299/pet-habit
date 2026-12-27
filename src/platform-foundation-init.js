@@ -150,6 +150,10 @@
     const mgr=state.result&&state.result.data&&state.result.data.cloudSaveManager;
     return mgr&&mgr.restoreFromCloud?mgr.restoreFromCloud():Promise.resolve(ns.err("cloud_save_not_ready","Cloud Save 尚未準備好",true));
   };
+  ns.compareCloudSaves=function(){
+    const mgr=state.result&&state.result.data&&state.result.data.cloudSaveManager;
+    return mgr&&mgr.compareSaves?mgr.compareSaves():Promise.resolve(ns.err("cloud_save_not_ready","Cloud Save 尚未準備好",true));
+  };
   ns.resolveCloudSaveConflict=function(choice){
     const mgr=state.result&&state.result.data&&state.result.data.cloudSaveManager;
     return mgr&&mgr.resolveConflict?mgr.resolveConflict(choice):Promise.resolve(ns.err("cloud_save_not_ready","Cloud Save 尚未準備好",true));
