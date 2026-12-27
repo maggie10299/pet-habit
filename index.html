@@ -39,6 +39,12 @@ body{
   font-family:'Nunito',sans-serif;
 }
 #root{max-width:768px;margin:0 auto;min-height:100vh;position:relative;}
+/* Home fills exactly one screen, also while the phone's address bar is showing. */
+.home-one-screen{display:flex;flex-direction:column;min-height:100vh;}
+@supports (height:100dvh){
+  .home-one-screen{min-height:100dvh;}
+  #root:has(.home-one-screen){min-height:100dvh;}
+}
 @keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-9px)}}
 @keyframes bIn{0%{transform:scale(.5);opacity:0}65%{transform:scale(1.08)}100%{transform:scale(1);opacity:1}}
 @keyframes slideUp{from{transform:translateY(100%);opacity:0}to{transform:translateY(0);opacity:1}}
@@ -130,16 +136,16 @@ input,textarea{font-family:'Nunito',sans-serif;outline:none;border:none;backgrou
 <script src="maggie-analytics.js"></script>
 <script>
 const PRODUCT="pet_habit";
-const VERSION="v1.3.4";
-window.MaggieAnalytics&&window.MaggieAnalytics.init({product:PRODUCT,version:VERSION,build:"production-20261227"});
+const VERSION="v1.3.5";
+window.MaggieAnalytics&&window.MaggieAnalytics.init({product:PRODUCT,version:VERSION,build:"production-20261227b"});
 </script>
 <script>
 // Production public client configuration. Authorization remains enforced by Supabase Auth and RLS.
 window.SUPABASE_URL="https://qzhgbzicnhztortqtnuw.supabase.co";
 window.SUPABASE_PUBLISHABLE_KEY="sb_publishable_bLyjC-mv1CXtP4xbvUfg2Q_x7FEET3H";
 window.APP_ENV="production";
-window.APP_VERSION="v1.3.4";
-window.APP_BUILD_ID="production-20261227";
+window.APP_VERSION="v1.3.5";
+window.APP_BUILD_ID="production-20261227b";
 window.FEATURE_CLOUD_SAVE=true;
 window.FEATURE_GOOGLE_LOGIN=true;
 window.FEATURE_ADVENTURE=true;
@@ -180,7 +186,7 @@ if("serviceWorker" in navigator){
 }
 </script>
 
-<script src="assets/app/game.js?v=d3a0d3589b"></script>
+<script src="assets/app/game.js?v=c42d7b6790"></script>
 </body>
 </html>
 </html>

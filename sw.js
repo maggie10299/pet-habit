@@ -1,5 +1,5 @@
 // Previous production cache: pet-habit-v1-3-3-fast-start-20261226
-const CACHE_NAME = "pet-habit-v1-3-4-production-release-20261227";
+const CACHE_NAME = "pet-habit-v1-3-5-production-release-20261227";
 // Kept across releases, so that an update does not download every picture again.
 const IMAGE_CACHE_NAME = "pet-habit-images-v1";
 const HTML_NETWORK_TIMEOUT_MS = 1200;
@@ -41,7 +41,7 @@ const CORE_ASSETS = [
   "./src/core/cloud-save-manager.js",
   "./src/core/app-boot.js",
   "./src/platform-foundation-init.js",
-  "./assets/app/game.js?v=d3a0d3589b",
+  "./assets/app/game.js?v=c42d7b6790",
   "./assets/icons/favicon.png",
   "./assets/icons/apple-touch-icon.png",
   "./assets/icons/icon-192.png"
