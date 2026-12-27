@@ -1,5 +1,5 @@
 const {useState,useEffect,useRef,useCallback,useMemo}=React;
-const APP_VERSION="v1.3.4";
+const APP_VERSION="v1.3.5";
 const APP_SCHEMA_VERSION=2;
 const SAVE_PROTECTION_VERSION=1;
 const SAVE_SNAPSHOT_PREFIX="petHabitSafeSnapshot_";
@@ -1620,12 +1620,12 @@ function FoodEffectInfo({item,center=false}){
 }
 
 // 成長列先不顯示（三個階段的外觀差異太小），成長資料照常累積和保存。
-function PetStatusPanel({petMood,hunger,isTablet=false}){
+function PetStatusPanel({petMood,hunger,isTablet=false,dense=false}){
   const bars=[
     {l:"❤️ 心情",v:petMood,c:petMood>60?"linear-gradient(90deg,#FF8FA8,#FFC2D2)":petMood>30?"linear-gradient(90deg,#FFB15C,#FFD27A)":"linear-gradient(90deg,#FF6F80,#FF9AA8)"},
     {l:"🍎 飽足",v:hunger,c:hunger>50?"linear-gradient(90deg,#78D87C,#B9ED8F)":hunger>25?"linear-gradient(90deg,#F2C85B,#DDE982)":"linear-gradient(90deg,#FF8C6A,#FFB07A)"},
   ];
-  return <div data-pet-status-panel style={{padding:isTablet?"12px 14px":"10px 11px",
+  return <div data-pet-status-panel style={{padding:dense?"7px 11px 8px":isTablet?"12px 14px":"10px 11px",
     display:"grid",gridTemplateColumns:"1fr 1fr",gap:isTablet?13:10,alignItems:"center",
     borderRadius:24,background:"linear-gradient(180deg,rgba(255,253,245,.82),rgba(255,244,218,.72))",
     border:"2px solid rgba(255,255,255,.72)",boxShadow:"0 6px 0 rgba(116,75,35,.09)"}}>
@@ -2127,13 +2127,13 @@ function PlayerPetStage({
   profile,equipped,petType,level,hunger,mood,isNight,sleeping,dirty,
   petAction,feedItem,actionText,speech,ballVisible,ballX,
   onKidClick,onPetClick,onOwnerPointerDown,onOwnerPointerMove,onOwnerPointerUp,
-  layoutMode,variant,stageStyle,ownerPosition,ownerMoveMs,petLeftOverride,growthStage
+  layoutMode,variant,stageStyle,ownerPosition,ownerMoveMs,petLeftOverride,growthStage,fitScale=1
 }){
   const mode=layoutMode||"compact";
   const wide=mode==="wide", medium=mode==="medium";
   const scene=variant||"home";
-  const baseKid=scene==="home"?(wide?1.78:medium?1.62:1.42):(wide?1.42:medium?1.28:1.12);
-  const basePet=scene==="home"?(wide?1.34:medium?1.22:1.06):(wide?1.02:medium?.94:.78);
+  const baseKid=(scene==="home"?(wide?1.78:medium?1.62:1.42):(wide?1.42:medium?1.28:1.12))*fitScale;
+  const basePet=(scene==="home"?(wide?1.34:medium?1.22:1.06):(wide?1.02:medium?.94:.78))*fitScale;
   const kidLeft=scene==="home"?(wide?"43%":medium?"41%":"39%"):(petAction==="hug"?"39%":"29%");
   const petLeft=petLeftOverride||(scene==="home"?(wide?"59%":medium?"60%":"62%"):"55%");
   const baseBottom=scene==="home"?(wide?"7%":medium?"7%":"6%"):"9%";
@@ -2162,7 +2162,7 @@ function PlayerPetStage({
       {actionText&&<div style={{...bub("rgba(255,255,255,.92)",14),position:"absolute",top:-42,left:"50%",transform:"translateX(-50%)",
         padding:"5px 9px",fontSize:9,fontWeight:900,color:C.brown,whiteSpace:"nowrap",zIndex:11,border:"none"}}>{actionText}</div>}
       {PET_ACTION_EMOJI[petAction]&&<span style={{position:"absolute",right:-8,top:5,fontSize:22,zIndex:12,animation:"bIn .4s"}}>{PET_ACTION_EMOJI[petAction]}</span>}
-      {dirty&&<><span style={{position:"absolute",left:25,top:58,fontSize:13,zIndex:15,opacity:.72}}>🟤</span><span style={{position:"absolute",right:24,top:83,fontSize:10,zIndex:15,opacity:.65}}>🟤</span></>}
+      {dirty&&<><span style={{position:"absolute",left:25*fitScale,top:58*fitScale,fontSize:13,zIndex:15,opacity:.72}}>🟤</span><span style={{position:"absolute",right:24*fitScale,top:83*fitScale,fontSize:10,zIndex:15,opacity:.65}}>🟤</span></>}
       <div className={sleeping?"pet-action-sleep":petAction&&petAction!=="idle"&&petAction!=="walk"?"pet-action-"+petAction:""}>
         <PetView petType={petType} level={level} hunger={hunger} mood={mood}
           running={petAction==="walk"} eating={!!feedItem} isNight={isNight} sleeping={sleeping}
@@ -4551,6 +4551,7 @@ function App({storageKey,playerId,playerName,themeId,switchNoticeName,onSwitchNo
   const tRef=useRef();
   const actionRef=useRef();
   const homeSceneRef=useRef(null);
+  const [homeSceneHeight,setHomeSceneHeight]=useState(0);
   const roomSceneRef=useRef(null);
   const roomDecorDragRef=useRef(null);
   const roomDecorClickGuardRef=useRef(false);
@@ -5881,7 +5882,25 @@ function App({storageKey,playerId,playerName,themeId,switchNoticeName,onSwitchNo
   const isCompact=layoutMode==="compact",isMedium=layoutMode==="medium",isWide=layoutMode==="wide";
   const isTablet=!isCompact;
   const shellMax=isWide?1120:isMedium?760:480;
+  React.useLayoutEffect(()=>{
+    const scene=homeSceneRef.current;
+    if(tab!=="home"||!scene)return;
+    const measure=()=>setHomeSceneHeight(scene.offsetHeight);
+    measure();
+    if(typeof ResizeObserver==="undefined"){
+      window.addEventListener("resize",measure);
+      return()=>window.removeEventListener("resize",measure);
+    }
+    const observer=new ResizeObserver(measure);
+    observer.observe(scene);
+    return()=>observer.disconnect();
+  },[tab,profile]);
   const px=isWide?28:isMedium?22:14;
+  // The home garden takes whatever height is left on the screen; the characters shrink with it.
+  const homeFitScale=homeSceneHeight?Math.min(1,homeSceneHeight/(isWide?440:isMedium?400:315)):1;
+  const homeChip=background=>({...bub(background,999),minHeight:44,maxWidth:"100%",padding:"6px 14px 6px 10px",border:"none",
+    display:"flex",alignItems:"center",gap:7,textAlign:"left",fontSize:12,fontWeight:900,color:C.brown,
+    boxShadow:"0 3px 10px rgba(80,50,20,.20)"});
   const fs=b=>b*(isWide?1.22:isMedium?1.14:1);
 
   if(!profile)return <div style={themeVars(themeId)}><Onboarding initialKidName={playerName} onDone={p=>{
@@ -6373,7 +6392,7 @@ function App({storageKey,playerId,playerName,themeId,switchNoticeName,onSwitchNo
   };
 
   return(
-    <div data-responsive-game-shell data-layout-mode={layoutMode} style={{minHeight:"100vh",background:C.bg,fontFamily:"'Nunito',sans-serif",
+    <div data-responsive-game-shell data-layout-mode={layoutMode} className={tab==="home"?"home-one-screen":undefined} style={{minHeight:tab==="home"?undefined:"100vh",background:C.bg,fontFamily:"'Nunito',sans-serif",
       paddingBottom:isTablet?108:94,...themeVars(themeId)}}>
       <Toast msg={toast.msg} color={toast.color}/>
       {coachHint&&<div style={{position:"fixed",left:"50%",top:86,transform:"translateX(-50%)",zIndex:3100,
@@ -8457,14 +8476,14 @@ Maggie 阿姨才有勇氣，
 
       {/* ══════════ HOME ══════════ */}
       {tab==="home"&&(
-        <div style={{padding:isTablet?"18px 22px 0":px+"px "+px+"px 0",
-          display:"flex",flexDirection:"column",gap:isTablet?12:9,
+        <div style={{padding:isTablet?"14px 22px 0":"10px "+px+"px 0",
+          display:"flex",flexDirection:"column",gap:isTablet?14:11,flex:"1 1 auto",width:"100%",
           maxWidth:shellMax,margin:"0 auto"}}>
 
           {/* HOME SCENE */}
           <WorldSceneFrame sceneRef={homeSceneRef} isTablet={isTablet} isMedium={isMedium} isWide={isWide}
             backgroundImage={IMG.home_garden} backgroundPosition={isWide?"center center":"center bottom"}
-            style={{border:"3px solid rgba(245,166,35,.20)"}} onSceneClick={e=>tapOwnerToWalk("home",e)}>
+            style={{border:"3px solid rgba(245,166,35,.20)",height:"auto",flex:"1 1 0px",minHeight:170}} onSceneClick={e=>tapOwnerToWalk("home",e)}>
             <div data-home-time-overlay={worldTimePhase} style={{position:"absolute",inset:0,
               background:(WORLD_TIME_VISUALS[worldTimePhase]||WORLD_TIME_VISUALS.day).homeOverlay,
               pointerEvents:"none",zIndex:1,mixBlendMode:worldTimePhase==="night"?"multiply":"normal"}}/>
@@ -8477,55 +8496,36 @@ Maggie 阿姨才有勇氣，
             <PlayerPetStage profile={profile} equipped={equipped} petType={petType} level={lv.lv}
               hunger={hunger} mood={mood} isNight={isNight} sleeping={neglect.sleeping} dirty={neglect.dirty}
               petAction={petAction} speech={speech||(neglect.sleeping?SLEEPING_PET_HINT:hunger<=10?"肚子有點空空的～":"今天精神很好！")} ballVisible={ballVisible} ballX={ballX}
-              layoutMode={layoutMode} variant="home" ownerPosition={homeOwnerPos} ownerMoveMs={ownerMoveMs} growthStage={currentGrowth.stage}
+              layoutMode={layoutMode} variant="home" ownerPosition={homeOwnerPos} ownerMoveMs={ownerMoveMs} growthStage={currentGrowth.stage} fitScale={homeFitScale}
               onKidClick={()=>{}}
               onPetClick={reactToPetClick}/>
+            {/* Reminders float on the garden, so that they never push the page longer than the screen. */}
+            {(previewEvent||officialEventsEnabled&&isWeekend)&&<div data-home-events onClick={e=>e.stopPropagation()} style={{position:"absolute",left:10,top:10,zIndex:14,maxWidth:"60%",
+              display:"flex",flexDirection:"column",alignItems:"flex-start",gap:6}}>
+              {previewEvent&&<button className="btn" onClick={()=>setModal("events")} style={homeChip("#FFF3C4")}>
+                <span style={{fontSize:20}}>🌞</span><span>{previewEvent.title.replace("🌞 ","")}</span>
+              </button>}
+              {officialEventsEnabled&&isWeekend&&<button className="btn" onClick={()=>goTab("tasks")} style={homeChip("#FFF3C4")}>
+                <span style={{fontSize:20}}>🎉</span><span>週末冒險</span>
+              </button>}
+            </div>}
+            <div data-home-reminders onClick={e=>e.stopPropagation()} style={{position:"absolute",left:10,bottom:10,zIndex:14,maxWidth:"calc(100% - 20px)"}}>
+              {(neglect.roomMess||neglect.needsBath)&&<button className="btn" onClick={()=>goTab("room")}
+                style={homeChip(neglect.level>=7?"#FFE1D6":neglect.level>=5?"#FFF0D5":"#FFF6D5")}>
+                <span style={{fontSize:20}}>{neglect.roomMess?(neglect.level===3?"🍂":"🧹"):"🛁"}</span>
+                <span>{neglect.roomMess?(neglect.level===3?"房間裡有一些落葉":"房間需要整理一下"):profile.petName+"想洗個香香的澡"}</span>
+              </button>}
+            </div>
           </WorldSceneFrame>
 
-          <PetStatusPanel petMood={petMood} hunger={hunger} isTablet={isTablet}/>
-
-          {(neglect.roomMess||neglect.needsBath)&&<button className="btn" onClick={()=>goTab("room")}
-            style={{...bub(neglect.level>=7?"#FFE1D6":neglect.level>=5?"#FFF0D5":"#FFF6D5",18),padding:"9px 12px",width:"100%",
-              display:"flex",alignItems:"center",gap:10,textAlign:"left",border:"none"}}>
-            <span style={{fontSize:21}}>{neglect.roomMess?(neglect.level===3?"🍂":"🧹"):"🛁"}</span>
-            <div style={{flex:1}}><div style={{fontSize:12,fontWeight:900,color:C.brown}}>
-              {neglect.roomMess?(neglect.level===3?"房間裡有一些落葉":"房間需要整理一下"):profile.petName+"想洗個香香的澡"}
-            </div></div>
-          </button>}
-
-          {/* WEEKEND BANNER */}
-          {officialEventsEnabled&&isWeekend&&<div style={{...cardS("linear-gradient(135deg,rgba(255,248,216,.92),rgba(255,234,168,.72))"),
-            padding:"8px 11px",display:"flex",alignItems:"center",gap:9,cursor:"pointer",
-            boxShadow:"0 4px 0 rgba(116,75,35,.06)",border:"2px solid rgba(255,255,255,.68)"}}
-            onClick={()=>goTab("tasks")}>
-            <span style={{fontSize:19}}>🎉</span>
-            <div style={{flex:1}}>
-              <div style={{fontSize:fs(11),fontWeight:900,color:C.brown}}>週末冒險來了！</div>
-              <div style={{fontSize:fs(10),color:C.soft,fontWeight:800,marginTop:2}}>
-                來完成 Maggie 阿姨的冒險任務
-              </div>
-            </div>
-          </div>}
-
-          {previewEvent&&<button className="btn" onClick={()=>setModal("events")}
-            style={{...cardS("linear-gradient(135deg,#FFF8D8,#FFE9A8)"),
-              padding:"9px 12px",display:"flex",alignItems:"center",gap:10,textAlign:"left",border:"none",width:"100%"}}>
-            <span style={{fontSize:22}}>🌞</span>
-            <div style={{flex:1,minWidth:0}}>
-              <div style={{fontSize:fs(12),fontWeight:900,color:C.brown}}>特別任務</div>
-              <div style={{fontSize:fs(10),color:C.soft,fontWeight:800,marginTop:2,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>
-                {previewEvent.title.replace("🌞 ","")}
-              </div>
-            </div>
-            <span style={{fontSize:fs(10),fontWeight:900,color:C.orange}}>查看 →</span>
-          </button>}
+          <PetStatusPanel petMood={petMood} hunger={hunger} isTablet={isTablet} dense/>
 
           {/* TASK PROGRESS - quick */}
           <button className="btn" onClick={()=>goTab("tasks")} style={{
-            ...cardS("linear-gradient(135deg,#FFFDF5,#FFF0B8)"),padding:isTablet?"16px 20px":"13px 15px",
+            ...cardS("linear-gradient(135deg,#FFFDF5,#FFF0B8)"),padding:isTablet?"12px 18px":"9px 14px",
             textAlign:"left",border:"2px solid rgba(255,205,90,.52)",width:"100%",display:"block",
-            boxShadow:"0 8px 0 rgba(245,166,35,.13)"}}>
-            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
+            boxShadow:"0 5px 0 rgba(245,166,35,.13)"}}>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:5}}>
               <div style={{fontSize:fs(15),fontWeight:950,color:C.brown}}>✅ 今日任務</div>
               <div style={{...bub(C.yellow),borderRadius:999,padding:"3px 12px",
                 fontSize:fs(12),fontWeight:900,color:C.brown}}>{doneToday}/{tasks.length}</div>
@@ -8541,7 +8541,7 @@ Maggie 阿姨才有勇氣，
 
           <div data-home-quick-actions style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:isTablet?12:9}}>
             <button className="btn" onClick={()=>{playTap();setSelectedMapDestination("forest");setCurrentMapLocation("home");setTab("map");}}
-              style={{...bub("rgba(235,250,224,.92)",20),padding:isTablet?"12px 14px":"10px 11px",display:"flex",alignItems:"center",gap:9,textAlign:"left",border:"none"}}>
+              style={{...bub("rgba(235,250,224,.92)",20),padding:isTablet?"9px 14px":"6px 11px",display:"flex",alignItems:"center",gap:9,textAlign:"left",border:"none"}}>
               <span style={{fontSize:isTablet?24:21}}>🌲</span>
               <span style={{flex:1,minWidth:0}}>
                 <span style={{display:"block",fontSize:fs(12),fontWeight:950,color:C.brown}}>去探險</span>
@@ -8549,7 +8549,7 @@ Maggie 阿姨才有勇氣，
               </span>
             </button>
             <button className="btn" onClick={()=>{playTap();setModal("pack");}}
-              style={{...bub("rgba(255,248,216,.92)",20),padding:isTablet?"12px 14px":"10px 11px",display:"flex",alignItems:"center",gap:9,textAlign:"left",border:"none"}}>
+              style={{...bub("rgba(255,248,216,.92)",20),padding:isTablet?"9px 14px":"6px 11px",display:"flex",alignItems:"center",gap:9,textAlign:"left",border:"none"}}>
               <span style={{fontSize:isTablet?24:21}}>🎒</span>
               <span style={{flex:1,minWidth:0}}>
                 <span style={{display:"block",fontSize:fs(12),fontWeight:950,color:C.brown}}>我的背包</span>
